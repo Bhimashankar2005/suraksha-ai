@@ -14,14 +14,14 @@ import {
   Upload,
   RefreshCw,
   Sparkles,
-  ExternalLink,
   CreditCard,
   Phone,
   Mail,
   Fingerprint,
-  FileCode,
   Trash2,
-  Clock
+  Clock,
+  AlertCircle,
+  ClipboardPaste,
 } from "lucide-react";
 import {
   scanTextPrivacy,
@@ -29,25 +29,41 @@ import {
   fetchPrivacyHistory,
   deletePrivacyScanHistory,
   PrivacyScanResponse,
-  PrivacyHistoryItem
+  PrivacyHistoryItem,
 } from "@/lib/api";
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Button,
+  Textarea,
+  Badge,
+  EmptyState,
+  Alert,
+  useToast,
+} from "@/components/ui";
 
 const PRESET_PII_SAMPLES = [
   {
     label: "🆔 Aadhaar & Phone Leak",
-    text: "Dear customer, your Aadhaar number 2847-5938-1025 and linked mobile +91 98765 43210 have been verified for KYC. Contact support at helpdesk@finance-update.in."
+    text: "Dear customer, your Aadhaar number 2847-5938-1025 and linked mobile +91 98765 43210 have been verified for KYC. Contact support at helpdesk@finance-update.in.",
   },
   {
     label: "💳 Salary Slip with PAN & Card",
-    text: "Employee Rajesh Kumar, PAN Card: BZRPK8974L. Salary credited to corporate debit card 4532 0151 1283 0366. For issues email payroll@company.com."
+    text: "Employee Rajesh Kumar, PAN Card: BZRPK8974L. Salary credited to corporate debit card 4532 0151 1283 0366. For issues email payroll@company.com.",
   },
   {
     label: "💸 UPI Payment Request with VPA",
-    text: "Please send payment of Rs. 4,500 to my UPI handle suresh.kumar@okhdfcbank or call me at 9123456789. Ref code: TXN-8941."
-  }
+    text: "Please send payment of Rs. 4,500 to my UPI handle suresh.kumar@okhdfcbank or call me at 9123456789. Ref code: TXN-8941.",
+  },
 ];
 
 export default function PrivacyProtectionPage() {
+  const { success: toastSuccess, error: toastError } = useToast();
+
   const [inputText, setInputText] = useState("");
   const [scanResult, setScanResult] = useState<PrivacyScanResponse | null>(null);
   const [history, setHistory] = useState<PrivacyHistoryItem[]>([]);
@@ -74,6 +90,7 @@ export default function PrivacyProtectionPage() {
       const res = await scanTextPrivacy(text);
       setScanResult(res);
       fetchPrivacyHistory().then(setHistory).catch(() => {});
+      toastSuccess("Sensitive PII identified and redacted.");
     } catch (err: any) {
       setError(err.message || "Privacy scan failed.");
     } finally {
@@ -95,6 +112,7 @@ export default function PrivacyProtectionPage() {
       setScanResult(res);
       setSelectedFile(null);
       fetchPrivacyHistory().then(setHistory).catch(() => {});
+      toastSuccess(`File redacted successfully (${res.detected_entities.length} PII tokens masked).`);
     } catch (err: any) {
       setError(err.message || "File privacy scan failed.");
     } finally {
@@ -106,6 +124,7 @@ export default function PrivacyProtectionPage() {
     if (!scanResult) return;
     navigator.clipboard.writeText(scanResult.sanitized_text);
     setCopiedSanitized(true);
+    toastSuccess("Redacted text copied to clipboard.");
     setTimeout(() => setCopiedSanitized(false), 2000);
   };
 
@@ -118,441 +137,358 @@ export default function PrivacyProtectionPage() {
     a.download = `sanitized-redacted-${Date.now()}.txt`;
     a.click();
     URL.revokeObjectURL(url);
+    toastSuccess("Redacted file downloaded.");
   };
 
-  const handleDeleteHistoryItem = async (id: string) => {
+  const handleDeleteHistory = async (id: string) => {
     try {
       await deletePrivacyScanHistory(id);
-      setHistory((prev) => prev.filter((h) => h.id !== id));
-    } catch (err: any) {
-      alert("Failed to delete record: " + err.message);
+      setHistory((prev) => prev.filter((item) => item.id !== id));
+      toastSuccess("Audit record purged.");
+    } catch {
+      toastError("Failed to delete record.");
+    }
+  };
+
+  const handlePaste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setInputText(text);
+        setError(null);
+        toastSuccess("Pasted text from clipboard.");
+      }
+    } catch {
+      toastError("Could not access clipboard.");
     }
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-            <EyeOff className="w-7 h-7 text-white" />
-          </div>
-          <div>
-            <h1 className="text-xl md:text-2xl font-black text-white flex items-center gap-2">
-              Personal Data & Privacy Protection
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
-                Verhoeff & Luhn Validated
-              </span>
-            </h1>
-            <p className="text-xs text-slate-400">
-              Zero-cloud local in-memory redaction • Mask Aadhaar, PAN, Cards, Phone & UPI • Prevent identity theft
-            </p>
-          </div>
-        </div>
+    <div className="space-y-8 max-w-6xl mx-auto w-full">
+      {/* Page Header */}
+      <PageHeader
+        category="AI PROTECTION"
+        categoryIcon={<EyeOff className="w-3.5 h-3.5" />}
+        title="Personal Data & Sensitive PII Redactor"
+        description="Inspect and mask confidential Indian tokens (Aadhaar, PAN, phone numbers, debit/credit cards) before transmitting documents or sharing incident reports."
+        breadcrumbs={[
+          { label: "AI Protection" },
+          { label: "Privacy Protection" },
+        ]}
+      />
 
-        {/* Tab Controls */}
-        <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">
-          <button
-            onClick={() => setActiveTab("text")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "text"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Redact Text
-          </button>
-          <button
-            onClick={() => setActiveTab("file")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "file"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Redact File (.txt)
-          </button>
-          <button
-            onClick={() => setActiveTab("history")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "history"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Past Scans ({history.length})
-          </button>
+      {/* Clear Privacy Warning Banner */}
+      <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-900 dark:text-emerald-300 text-xs sm:text-sm flex items-start gap-3">
+        <Lock className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+        <div className="leading-relaxed">
+          <strong className="font-bold">Zero-Cloud In-Memory Guarantee:</strong> Your text and documents are redacted locally via regex and rule tokenizers. No PII strings are persisted or shared with external third-party model providers.
         </div>
       </div>
 
-      {/* Zero Cloud Leak Guarantee Banner */}
-      <div className="bg-gradient-to-r from-emerald-950/40 via-slate-900 to-slate-900 border border-emerald-500/30 rounded-2xl p-4 flex items-center gap-3 shadow-lg">
-        <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
-        <div className="text-xs text-slate-300">
-          <strong>100% IN-MEMORY PRIVACY ASSURANCE:</strong> Your personal credentials never leave your browser or host memory.
-          SURAKSHA AI processes redactions locally without external cloud APIs and never stores unmasked documents.
-        </div>
+      {/* Tab Navigation */}
+      <div className="flex border-b border-slate-200 dark:border-white/10">
+        <button
+          type="button"
+          onClick={() => setActiveTab("text")}
+          className={`flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            activeTab === "text"
+              ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+              : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          <span>Redact Plain Text</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("file")}
+          className={`flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            activeTab === "file"
+              ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+              : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          <Upload className="w-4 h-4" />
+          <span>Sanitize Text / CSV File</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("history")}
+          className={`flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            activeTab === "history"
+              ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+              : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          <Clock className="w-4 h-4" />
+          <span>Redaction Audit Log ({history.length})</span>
+        </button>
       </div>
 
-      {/* TAB 1: TEXT REDACTION */}
+      {/* Tab 1: Text Sanitizer */}
       {activeTab === "text" && (
-        <div className="space-y-6">
-          {/* Presets Bar */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400 font-semibold flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" /> Test Presets:
-            </span>
-            {PRESET_PII_SAMPLES.map((preset, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => {
-                  setInputText(preset.text);
-                  handleScanText(preset.text);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500/50 text-slate-300 hover:text-white text-xs transition-colors"
-              >
-                {preset.label}
-              </button>
-            ))}
+        <div className="space-y-6 animate-fade-in">
+          {/* Preset Samples */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Load PII Test Samples:</span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {PRESET_PII_SAMPLES.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setInputText(preset.text);
+                    handleScanText(preset.text);
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-medium border transition-all text-slate-700 dark:text-slate-300 bg-white dark:bg-[#151F30] border-slate-200 dark:border-white/10 hover:border-emerald-500/50 hover:bg-emerald-500/10 active:scale-95"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Input Box */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <Card className="p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-cyan-400" />
-                  Original Document / Text Input
-                </h2>
-                <span className="text-[11px] text-slate-500 font-mono">
-                  {inputText.length} characters
-                </span>
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Original Confidential Text
+                </label>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" size="sm" onClick={handlePaste} leftIcon={<ClipboardPaste className="w-3.5 h-3.5" />}>
+                    Paste
+                  </Button>
+                  {inputText && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setInputText("");
+                        setScanResult(null);
+                        setError(null);
+                      }}
+                      leftIcon={<Trash2 className="w-3.5 h-3.5 text-red-400" />}
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
               </div>
 
-              <textarea
+              <Textarea
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Paste confidential text, salary slip, KYC message, or chat snippet containing Aadhaar, PAN, phone numbers, or bank cards..."
-                rows={10}
-                className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl p-4 text-xs text-white outline-none font-mono leading-relaxed resize-none"
+                placeholder="Paste text containing Aadhaar numbers, PAN cards, phone numbers, or credit card slips..."
+                rows={9}
+                currentCount={inputText.length}
               />
 
               {error && (
-                <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
+                <Alert variant="danger" onClose={() => setError(null)}>
+                  {error}
+                </Alert>
               )}
 
-              <button
-                onClick={() => handleScanText()}
-                disabled={loading || !inputText.trim()}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs transition-all shadow-lg shadow-cyan-600/20 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {loading ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    Scanning for Sensitive Identifiers...
-                  </>
-                ) : (
-                  <>
-                    <EyeOff className="w-4 h-4" />
-                    Inspect & Redact Credentials
-                  </>
-                )}
-              </button>
-            </div>
+              <div className="flex justify-end pt-2">
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => handleScanText()}
+                  loading={loading}
+                  disabled={!inputText.trim()}
+                  leftIcon={<EyeOff className="w-4 h-4" />}
+                >
+                  Mask Sensitive PII
+                </Button>
+              </div>
+            </Card>
 
-            {/* Sanitized / Redacted Preview */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4 flex flex-col justify-between">
-              <div className="space-y-4">
+            {/* Masked Output Preview */}
+            <Card className="p-5 sm:p-6 space-y-4 flex flex-col justify-between">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    Sanitized & Masked Output
-                  </h2>
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Redacted Safe Output
+                  </label>
                   {scanResult && (
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${
-                        scanResult.risk_level === "CRITICAL"
-                          ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
-                          : scanResult.risk_level === "HIGH"
-                          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                          : scanResult.risk_level === "MEDIUM"
-                          ? "bg-blue-500/20 text-blue-300 border-blue-500/40"
-                          : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                      }`}
-                    >
-                      Risk: {scanResult.risk_level} ({scanResult.risk_score}/100)
+                    <Badge variant={scanResult.detected_entities.length > 0 ? "warning" : "success"} size="sm" dot>
+                      {scanResult.detected_entities.length} PII Tokens Masked
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#101827] min-h-[220px] max-h-[300px] overflow-y-auto font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                  {scanResult ? (
+                    scanResult.sanitized_text
+                  ) : (
+                    <span className="text-slate-400 italic">
+                      Redacted version with masked tokens (e.g. XXXX-XXXX-1234, XXXXX1234X) will appear here.
                     </span>
                   )}
                 </div>
 
-                {scanResult ? (
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs text-slate-200 font-mono leading-relaxed h-[240px] overflow-y-auto whitespace-pre-wrap select-all">
-                    {scanResult.sanitized_text}
-                  </div>
-                ) : (
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500 h-[240px] flex flex-col items-center justify-center space-y-2">
-                    <EyeOff className="w-8 h-8 text-slate-700" />
-                    <span>Redacted text preview will appear here after scanning</span>
+                {/* Entity Tokens Badges */}
+                {scanResult && scanResult.detected_entities.length > 0 && (
+                  <div className="space-y-1.5 pt-2">
+                    <span className="text-xs font-semibold text-slate-400">Masked PII Types:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.entries(scanResult.detected_counts || {}).map(([type, count]) => (
+                        <span
+                          key={type}
+                          className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25"
+                        >
+                          {type}: {count}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
 
               {scanResult && (
-                <div className="flex gap-2 pt-2">
-                  <button
-                    onClick={handleCopySanitized}
-                    className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs transition-colors flex items-center justify-center gap-1.5"
-                  >
-                    {copiedSanitized ? (
-                      <>
-                        <Check className="w-4 h-4 text-emerald-400" /> Copied!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-4 h-4" /> Copy Redacted Text
-                      </>
-                    )}
-                  </button>
-                  <button
+                <div className="pt-4 border-t border-slate-100 dark:border-white/5 flex items-center justify-between">
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={handleDownloadSanitized}
-                    className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-md shadow-cyan-600/20"
+                    leftIcon={<Download className="w-3.5 h-3.5" />}
                   >
-                    <Download className="w-4 h-4" /> Download Clean File
-                  </button>
+                    Download File
+                  </Button>
+
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleCopySanitized}
+                    leftIcon={copiedSanitized ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  >
+                    {copiedSanitized ? "Copied" : "Copy Redacted Text"}
+                  </Button>
                 </div>
               )}
-            </div>
+            </Card>
           </div>
-
-          {/* Detailed Detection Breakdown & Advice */}
-          {scanResult && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Detected Credentials Chips */}
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <Fingerprint className="w-4 h-4 text-cyan-400" />
-                  Detected Credentials ({scanResult.detected_entities.length})
-                </h3>
-
-                {scanResult.detected_entities.length === 0 ? (
-                  <div className="p-4 bg-slate-950 rounded-xl text-center text-xs text-slate-500">
-                    No sensitive identifiers found in this content.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {scanResult.detected_entities.map((ent, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2.5 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between text-xs"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`p-1 rounded ${
-                              ent.type === "AADHAAR"
-                                ? "bg-blue-500/20 text-blue-400"
-                                : ent.type === "PAN"
-                                ? "bg-amber-500/20 text-amber-400"
-                                : ent.type === "PAYMENT_CARD"
-                                ? "bg-rose-500/20 text-rose-400"
-                                : ent.type === "PHONE_NUMBER"
-                                ? "bg-emerald-500/20 text-emerald-400"
-                                : "bg-cyan-500/20 text-cyan-400"
-                            }`}
-                          >
-                            {ent.type === "AADHAAR" ? (
-                              <Fingerprint className="w-3.5 h-3.5" />
-                            ) : ent.type === "PAYMENT_CARD" ? (
-                              <CreditCard className="w-3.5 h-3.5" />
-                            ) : ent.type === "PHONE_NUMBER" ? (
-                              <Phone className="w-3.5 h-3.5" />
-                            ) : (
-                              <Mail className="w-3.5 h-3.5" />
-                            )}
-                          </span>
-                          <div>
-                            <div className="font-bold text-white text-[11px]">{ent.type}</div>
-                            <div className="font-mono text-[11px] text-slate-400">{ent.raw_preview}</div>
-                          </div>
-                        </div>
-
-                        {ent.is_checksum_valid !== undefined && (
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                              ent.is_checksum_valid
-                                ? "bg-emerald-500/20 text-emerald-400"
-                                : "bg-slate-800 text-slate-400"
-                            }`}
-                          >
-                            {ent.is_checksum_valid ? "Valid Checksum" : "Pattern Match"}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Privacy Recommendations (Right 2 cols) */}
-              <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  Actionable Privacy Protection Directives
-                </h3>
-
-                <div className="space-y-2">
-                  {scanResult.recommendations.map((rec, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 leading-relaxed flex items-start gap-2.5"
-                    >
-                      <span className="text-cyan-400 font-bold">✓</span>
-                      <span>{rec}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="pt-2 flex flex-wrap gap-3 text-xs">
-                  <a
-                    href="https://myaadhaar.uidai.gov.in"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-cyan-400 hover:underline flex items-center gap-1 font-semibold"
-                  >
-                    Lock Aadhaar Biometrics <ExternalLink className="w-3 h-3" />
-                  </a>
-                  <span className="text-slate-600">•</span>
-                  <a
-                    href="https://sancharsaathi.gov.in"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-cyan-400 hover:underline flex items-center gap-1 font-semibold"
-                  >
-                    Check SIMs on Sanchar Saathi <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* TAB 2: FILE REDACTION */}
+      {/* Tab 2: File Sanitization */}
       {activeTab === "file" && (
-        <div className="max-w-xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-          <div>
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Upload className="w-5 h-5 text-cyan-400" />
-              Upload Document for In-Memory Sanitization
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Supports .txt, .csv, and .log files up to 5MB. File bytes are scrubbed in memory and never written to disk.
+        <Card className="p-6 space-y-4 animate-fade-in max-w-2xl mx-auto">
+          <div className="space-y-1">
+            <h3 className="font-bold text-base text-slate-900 dark:text-white">
+              Sanitize Text or CSV Document
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Upload log files, call records, customer exports, or text dumps to scrub all Indian phone numbers, Aadhaar, and banking tokens.
             </p>
           </div>
 
           <form onSubmit={handleScanFile} className="space-y-4">
-            <div className="border-2 border-dashed border-slate-800 hover:border-cyan-500/50 rounded-2xl p-6 text-center space-y-2 bg-slate-950/60 transition-colors">
-              <FileCode className="w-8 h-8 text-cyan-400 mx-auto" />
-              <div className="text-xs font-bold text-white">
-                {selectedFile ? selectedFile.name : "Select a Text-Based File"}
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {selectedFile ? `${selectedFile.size} bytes` : "Supports UTF-8 Plaintext, CSV, or Logs"}
-              </div>
+            <div className="border-2 border-dashed border-slate-300 dark:border-white/10 rounded-2xl p-8 text-center space-y-3 bg-slate-50/50 dark:bg-[#101827]/40">
               <input
                 type="file"
-                id="privacyFileInput"
+                id="privacy-file"
+                accept=".txt,.csv,.json,.log"
                 onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    setSelectedFile(e.target.files[0]);
-                  }
+                  if (e.target.files?.[0]) setSelectedFile(e.target.files[0]);
                 }}
-                accept=".txt,.csv,.log"
                 className="hidden"
               />
-              <label
-                htmlFor="privacyFileInput"
-                className="inline-block px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer transition-colors mt-2"
-              >
-                Browse File
-              </label>
+
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
+                <Upload className="w-6 h-6" />
+              </div>
+
+              {selectedFile ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-bold text-emerald-500">
+                    {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedFile(null)}>
+                    Choose different file
+                  </Button>
+                </div>
+              ) : (
+                <label htmlFor="privacy-file" className="cursor-pointer block space-y-1">
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    Choose Text or CSV file (.txt, .csv, .json)
+                  </div>
+                  <div className="text-xs text-slate-500">Up to 10MB</div>
+                </label>
+              )}
             </div>
 
             {error && (
-              <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
+              <Alert variant="danger" onClose={() => setError(null)}>
+                {error}
+              </Alert>
             )}
 
-            <button
-              type="submit"
-              disabled={!selectedFile || loading}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs transition-all shadow-lg shadow-cyan-600/20 disabled:opacity-50"
-            >
-              {loading ? "Sanitizing in Memory..." : "Sanitize File"}
-            </button>
+            <div className="flex justify-end pt-2">
+              <Button
+                variant="primary"
+                size="md"
+                type="submit"
+                loading={loading}
+                disabled={!selectedFile}
+                leftIcon={<EyeOff className="w-4 h-4" />}
+              >
+                Sanitize Document
+              </Button>
+            </div>
           </form>
-        </div>
+        </Card>
       )}
 
-      {/* TAB 3: PAST SCANS HISTORY */}
+      {/* Tab 3: History Audit Log */}
       {activeTab === "history" && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <Clock className="w-4 h-4 text-cyan-400" />
-              Past Privacy Audits ({history.length})
-            </h2>
-          </div>
-
+        <Card className="divide-y divide-slate-100 dark:divide-white/5 overflow-hidden animate-fade-in">
           {history.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center space-y-3">
-              <EyeOff className="w-12 h-12 text-slate-600 mx-auto" />
-              <h3 className="text-base font-bold text-white">No Privacy History Found</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
-                Scan your first document or text to track detected credentials and risk scores.
-              </p>
+            <div className="p-8 text-center text-xs text-slate-400">
+              No privacy scans stored in local audit trail.
             </div>
           ) : (
-            <div className="space-y-3">
-              {history.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-cyan-400">
-                        Risk Score: {item.risk_score}/100
-                      </span>
-                      <span className="text-slate-600">•</span>
-                      <span className="text-[11px] text-slate-400">
-                        {new Date(item.created_at).toLocaleString()}
-                      </span>
+            history.map((item) => {
+              const totalTokens = Object.values(item.detected_types || {}).reduce((a, b) => a + b, 0);
+              return (
+                <div key={item.id} className="p-4 flex items-center justify-between gap-4 text-xs">
+                  <div className="space-y-1 truncate">
+                    <div className="font-semibold text-slate-900 dark:text-white truncate font-mono">
+                      {item.redacted_preview.slice(0, 45)}...
                     </div>
-                    <div className="text-xs font-mono text-slate-300 truncate max-w-lg">
-                      {item.redacted_preview}
+                    <div className="text-[10px] text-slate-400">
+                      {new Date(item.created_at).toLocaleDateString()} • {totalTokens} PII Tokens Masked
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => handleDeleteHistoryItem(item.id)}
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-rose-400 transition-colors self-end sm:self-center"
-                    title="Delete Scan Record"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <Badge
+                      variant={item.risk_score >= 70 ? "danger" : item.risk_score >= 30 ? "warning" : "success"}
+                      size="sm"
+                    >
+                      {item.risk_score >= 70 ? "High Risk" : item.risk_score >= 30 ? "Medium Risk" : "Safe"}
+                    </Badge>
+                    <button
+                      onClick={() => handleDeleteHistory(item.id)}
+                      className="p-1 text-slate-400 hover:text-red-500 transition-colors"
+                      title="Delete record"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
+              );
+            })
           )}
-        </div>
+        </Card>
       )}
     </div>
   );
 }
-

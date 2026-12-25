@@ -10,7 +10,7 @@ from backend.app.models.user import User, Role, Profile
 from backend.app.models.reports import Report, Threat
 from backend.app.models.scans import ScamScan, UrlScan, ImageScan, DeepfakeScan, PrivacyScan
 from backend.app.models.evidence import EvidenceFile
-from backend.app.models.audit_feedback import AuditLog
+from backend.app.models.audit_feedback import AuditLog, ModelRegistry, ModelEvaluation
 from backend.app.services.notification_service import notification_service
 from backend.app.schemas.admin import (
     AdminUserListItem,
@@ -19,7 +19,9 @@ from backend.app.schemas.admin import (
     AuditLogListItem,
     SystemHealthTelemetry,
     AdminThreatItem,
-    AdminThreatUpdateRequest
+    AdminThreatUpdateRequest,
+    AdminModelItem,
+    ModelEvaluationItem
 )
 
 router = APIRouter()
@@ -398,4 +400,40 @@ def broadcast_threat_alert(
         "indicator_value": threat.indicator_value,
         "recipient_count": count
     }
+
+@router.get("/models", response_model=List[AdminModelItem])
+def list_registered_models(
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_admin)
+):
+    """
+    List AI/ML model registry entries and their historical evaluations and benchmarks.
+    """
+    models = db.query(ModelRegistry).order_by(ModelRegistry.created_at.desc()).all()
+    results = []
+    for m in models:
+        evals = [
+            ModelEvaluationItem(
+                id=e.id,
+                dataset_name=e.dataset_name,
+                accuracy=e.accuracy,
+                precision_score=e.precision_score,
+                recall_score=e.recall_score,
+                f1_score=e.f1_score,
+                evaluation_notes=e.evaluation_notes,
+                evaluated_at=e.evaluated_at
+            ) for e in m.evaluations
+        ]
+        results.append(AdminModelItem(
+            id=m.id,
+            model_name=m.model_name,
+            version=m.version,
+            model_type=m.model_type,
+            is_active=m.is_active,
+            parameters=m.parameters or {},
+            evaluations=evals,
+            created_at=m.created_at
+        ))
+    return results
+
 

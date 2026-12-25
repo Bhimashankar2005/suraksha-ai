@@ -1,6 +1,6 @@
 # SURAKSHA AI – AI-Powered Community Cyber Defense & Public Digital Safety Platform
 
-[![Tests](https://img.shields.io/badge/Tests-152%2F152%20Passing%20(100%25)-brightgreen.svg)](backend/tests/)
+[![Tests](https://img.shields.io/badge/Tests-156%2F156%20Passing%20(100%25)-brightgreen.svg)](backend/tests/)
 [![Python](https://img.shields.io/badge/Python-3.13.14-blue.svg)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20Async-teal.svg)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Frontend-Next.js%2014%20App%20Router-black.svg)](https://nextjs.org)
@@ -17,7 +17,8 @@
 ## Table of Contents
 - [Executive Summary](#executive-summary)
 - [Strict Credit-Friendly Architecture ($0 Budget)](#strict-credit-friendly-architecture-0-budget)
-- [Core Modules Overview (All 13 Modules)](#core-modules-overview-all-13-modules)
+- [Core Modules & Routes Overview](#core-modules--routes-overview)
+- [Recent Platform Progress (UI Redesign & New Modules)](#recent-platform-progress-ui-redesign--new-modules)
 - [System Architecture](#system-architecture)
 - [Quickstart Installation Guide](#quickstart-installation-guide)
   - [Prerequisites](#prerequisites)
@@ -58,23 +59,40 @@ SURAKSHA AI is built from the ground up for student developers, civic non-profit
 
 ---
 
-## Core Modules Overview (All 13 Modules)
+## Core Modules & Routes Overview
 
 | # | Module | Citizen & SOC Capabilities | Route |
 |---|---|---|---|
-| **1** | **AI Scam Message Detection** | Analyzes SMS, WhatsApp, and email messages using a hybrid TF-IDF + Naive Bayes classifier and 10 heuristic fraud indicators. Scores 0–100 with clear token highlights. | `/scam-detection` |
+| **1** | **AI Scam Message Detection** | Analyzes SMS, WhatsApp, and email messages using a hybrid TF-IDF + Naive Bayes classifier and 10 heuristic fraud indicators. Scores 0–100 with explainable token highlights. | `/scam-detection` |
 | **2** | **Intelligent Phishing URL Scanner** | Audits links with SSRF defenses (blocking loopback/private IPs/cloud metadata), Levenshtein homoglyph distance against 23+ Indian banks, and suspicious TLD audits. | `/url-scanner` |
 | **3** | **Screenshot & Image Scam Detection** | Magic-byte image validation, Tesseract OCR wrapper + resilient Pillow fallback, and fake payment receipt / UTR detector with mandatory warning disclaimers. | `/screenshot-scanner` |
-| **4** | **Multilingual AI Cyber Assistant** | Trilingual safety dialogue tree (English, Kannada ಕನ್ನಡ, Hindi हिन्दी) with real-time OTP/PIN credential privacy guardrails, Web Speech API audio, and 1930 integration. | `/assistant` |
-| **5** | **Community Threat Intelligence** | Crowdsourced threat submission, automatic duplicate normalization, reference codes (`SUR-REP-XXXXXX`), admin review lifecycle, and privacy-preserved public alerts feed. | `/community-reports` |
-| **6** | **Cybercrime Evidence Management** | Tamper-evident private vault (`storage/evidence/`), SHA-256 cryptographic hashing, UUID isolation, and structured FIR incident dossier compilation with official guidance. | `/evidence-vault` |
-| **7** | **Personal Data & Privacy Protection** | In-memory zero-cloud PII detector validating Indian Aadhaar (Verhoeff $D_5$ checksum), PAN, Luhn cards, phone numbers, and UPI handles with instant side-by-side redaction. | `/privacy-protection` |
-| **8** | **Deepfake Media Authenticity Forensics** | Error Level Analysis (ELA) for image tampering, EXIF metadata inspection detecting AI generative tools (Midjourney, Stable Diffusion, ComfyUI, Photoshop), and statutory limitation notices. | `/deepfake-analysis` |
-| **9** | **Women Cyber Safety & Crisis Response** | Sextortion and stalking analyzer, IT Act 66E/67A evidence checklist, consented emergency contacts circle, and one-click WhatsApp/SMS SOS alert generator. | `/women-safety` |
-| **10** | **Senior Citizen High-Accessibility Portal** | High-contrast large-font UI, Web Speech API trilingual text-to-speech audio read-aloud, zero-jargon explanations for pension/electricity scams, and direct 1930 dialing. | `/senior-protection` |
-| **11** | **Cyber Awareness Academy** | 6 seeded courses, 12 interactive lessons, 6 quizzes with real-time scoring, completion progress tracking, and verifiable badges (UPI Shield, Phishing Detective, etc.). | `/cyber-awareness` |
-| **12** | **Notification Center & Citizen Alerts** | In-app notification center, unread count badge, automated notifications when threat reports are reviewed, and high-priority admin broadcast warnings. | `/notifications` |
-| **13** | **Admin Security & SOC Management** | Role-based access control with last-admin safeguard, report moderation queue, append-only security audit trail explorer, vault storage metrics, and indicator broadcaster. | `/admin/dashboard` |
+| **4** | **Voice Scam Analysis** | Browser microphone recording interface with live timer, permissions handling, waveform preview, and transcription-based scam indicator checks. | `/voice-analysis` |
+| **5** | **Deepfake Media Authenticity Forensics** | Error Level Analysis (ELA) for image tampering, EXIF metadata inspection detecting AI generative tools (Midjourney, Stable Diffusion, ComfyUI, Photoshop), and statutory limitation notices. | `/deepfake-analysis` |
+| **6** | **Personal Data & Privacy Protection** | In-memory zero-cloud PII detector validating Indian Aadhaar (Verhoeff $D_5$ checksum), PAN, Luhn cards, phone numbers, and UPI handles with instant side-by-side redaction. | `/privacy-protection` |
+| **7** | **Multilingual AI Cyber Assistant** | Trilingual safety dialogue tree (English, Kannada ಕನ್ನಡ, Hindi हिन्दी) with real-time OTP/PIN credential privacy guardrails, Web Speech TTS/STT, session history, and 1930 integration. | `/assistant` |
+| **8** | **Community Threat Intelligence** | Crowdsourced threat submission, automatic duplicate normalization, reference codes (`SUR-REP-XXXXXX`), admin review lifecycle, and privacy-preserved public alerts feed. | `/community-reports` |
+| **9** | **Threat Intelligence Map** | Interactive zero-cloud SVG India heatmap displaying aggregated, verified cybercrime trends with category and severity filters without exposing personal locations. | `/threat-map` |
+| **10** | **Cybercrime Evidence Management** | Tamper-evident private vault (`storage/evidence/`), SHA-256 cryptographic hashing, UUID isolation, and structured FIR incident dossier compilation with official guidance. | `/evidence-vault` |
+| **11** | **Family Safety Center** | Trusted emergency contact circle management, consent-based safety guidance, and one-click WhatsApp/SMS SOS alert generator. | `/family-safety` |
+| **12** | **Women Cyber Safety & Crisis Response** | Sextortion and stalking analyzer, IT Act 66E/67A evidence checklist, consented emergency contacts circle, and quick crisis contact actions. | `/women-safety` |
+| **13** | **Senior Citizen High-Accessibility Portal** | High-contrast large-font UI, Web Speech API trilingual text-to-speech audio read-aloud, zero-jargon explanations for pension/electricity scams, and direct 1930 dialing. | `/senior-protection` |
+| **14** | **Offline Safety Center (PWA)** | Installable Progressive Web App shell (`manifest.json`, `sw.js`) providing cached offline safety guidance and emergency helpline information. | `/offline-safety` |
+| **15** | **Cyber Awareness Academy** | 6 seeded courses, 12 interactive lessons, 6 quizzes with real-time scoring, completion progress tracking, and verifiable badges (UPI Shield, Phishing Detective, etc.). | `/cyber-awareness` |
+| **16** | **Unified Search** | Cross-module search across scans, evidence, community reports, and educational content (`GET /api/v1/search`) integrated with `Ctrl+K` command search. | `/search` |
+| **17** | **Notification Center & Citizen Alerts** | In-app notification center, unread count badge, automated notifications when threat reports are reviewed, and high-priority admin broadcast warnings. | `/notifications` |
+| **18** | **SOC Admin Command Center** | Visually separate enterprise dark SOC console covering Overview (`/admin/dashboard`), Threat Intelligence (`/admin/intelligence`), Community Report Moderation (`/admin/reports`), User Management (`/admin/users`), Security Monitoring (`/admin/security`), Audit Logs (`/admin/audit-logs`), Model Performance (`/admin/models`, `GET /api/v1/admin/models`), and System Health (`/admin/system-health`). | `/admin/dashboard` |
+
+Additional account and auth routes: `/`, `/login`, `/register`, `/dashboard`, `/profile`, `/settings`, `/admin/login`.
+
+---
+
+## Recent Platform Progress (UI Redesign & New Modules)
+
+- **Design System & Theme Engine**: 23 reusable UI primitives under `frontend/components/ui/` (buttons, cards, dialogs, data tables, charts, risk gauge, explainable report cards, toasts, tooltips, skeletons, empty states) with persisted dark/light/system theme support (`#080D18` dark surface, `#151F30` card, `#10B981` emerald primary accent).
+- **Application Shell**: Collapsible Citizen and SOC Admin sidebars, sticky top navbar, breadcrumbs, `Ctrl+K` command search, trilingual language selector (`EN` / `KN` / `HI`), mobile drawer navigation, and user profile menu.
+- **Redesigned Citizen & Protection Modules**: Consistent layouts, explainable risk indicator cards, loading/empty/error states, and mobile-responsive grids across all protection scanners, AI Cyber Assistant, Community Reports, Evidence Vault, Senior Protection, Women's Safety, Cyber Academy, Notifications, Profile, and Settings.
+- **New-Generation Features**: Family Safety Center (`/family-safety`), Threat Intelligence Map (`/threat-map`), Explainable AI report cards, Offline Safety Center & PWA (`/offline-safety`, `frontend/public/manifest.json`, `frontend/public/sw.js`), and Unified Search (`/search`, `backend/app/api/endpoints/search.py`).
+- **Redesigned SOC Admin Command Center**: 8-section admin console with model registry & benchmark evaluation endpoint (`GET /api/v1/admin/models`), dual-note report triage workflow, security telemetry & rate-limit visibility, user role management with last-admin safeguard, and append-only audit log explorer.
 
 ---
 
@@ -221,19 +239,25 @@ SURAKSHA AI includes a comprehensive automated test suite covering unit tests, h
 
 To execute the test suite:
 ```bash
-# Run all 17 test suites
+# Run all 18 backend test suites
 python -m pytest backend/tests/ -v
 
 # Run specific module test suites
 python -m pytest backend/tests/test_e2e_integration.py -v
 python -m pytest backend/tests/test_security_hardening.py -v
-python -m pytest backend/tests/test_privacy.py -v
+python -m pytest backend/tests/test_search.py -v
+
+# Frontend type check & production build
+cd frontend
+npx tsc --noEmit
+npm run build
 ```
 
-### Test Coverage Summary
-- **Total Tests**: **152 passing tests (100% pass rate)**
-- **Execution Time**: Under **5 seconds**
-- **Suites**:
+### Verification Summary
+- **Backend Automated Tests**: **156 passing tests (100% pass rate)** across **18 test suites** in **~3.5 seconds**
+- **Frontend TypeScript (`tsc --noEmit`)**: **0 errors**
+- **Frontend Production Build (`next build`)**: **32 App Router pages** (`35/35` static pages generated cleanly; shared First Load JS `87.3 kB`)
+- **Backend Test Suites**:
   - `test_health.py`: Database connectivity, seeded models, roles.
   - `test_auth.py`: Argon2id password hashing, JWT sessions, strict RBAC.
   - `test_scam.py`: 10 heuristic fraud rules, TF-IDF classifier metrics (Precision 0.83, Recall 1.00).
@@ -247,7 +271,8 @@ python -m pytest backend/tests/test_privacy.py -v
   - `test_deepfake.py`: Image ELA metrics, generative tool signature audits.
   - `test_education.py`: Courses, lesson completion, quiz grading, badge awards.
   - `test_notifications.py`: Citizen notifications, broadcast alerts, read state.
-  - `test_admin_management.py`: User directory, last-admin safeguard, audit explorer.
+  - `test_admin_management.py`: User directory, last-admin safeguard, audit explorer, model registry.
+  - `test_search.py`: Unified cross-module search filtering and authorization.
   - `test_dashboard.py`: Real database metric aggregations.
   - `test_e2e_integration.py`: Complete citizen-to-admin end-to-end lifecycle.
   - `test_security_hardening.py`: Rate limiting, OWASP headers, path traversal, SQLi.
@@ -274,6 +299,14 @@ python -m pytest backend/tests/test_privacy.py -v
    - Strips null bytes (`\x00`) and unprintable control characters.
    - Filesystem path traversal defense (`validate_safe_path`) prevents `../` path breakouts on evidence downloads.
    - All SQL database queries use parameterized SQLAlchemy queries exclusively.
+
+### Known Pre-Production QA Items (Tracked)
+Before exposing this platform to public internet traffic, address the following items identified during the Step 10 QA audit:
+- **Auth Token Key Mismatch**: Centralize JWT retrieval in `frontend/lib/api.ts` to read `"suraksha_token"` (matching `frontend/lib/auth-context.tsx`) across 48 helper functions currently reading `"token"`.
+- **Rate Limiter Hardening**: Gate or remove `X-Test-Bypass-Rate-Limit` header handling and validate `X-Forwarded-For` against trusted reverse proxies in `backend/app/core/rate_limiter.py`.
+- **Secret Key Enforcement**: Add a startup check in `backend/app/core/config.py` rejecting the default development `SECRET_KEY` when `ENVIRONMENT != "development"`.
+- **Frontend Route Guards & Linting**: Add route-level auth/role redirects in `(user)/layout.tsx` and `(admin)/layout.tsx` (backend `require_admin` RBAC already protects APIs) and add `frontend/.eslintrc.json` for non-interactive CI linting.
+- **Additional Hardening**: Validate screenshot upload extensions against an allowlist in `image_service.py`, restrict CORS methods/headers with credentials, and consider `HttpOnly; Secure; SameSite=Lax` auth cookies and `/_next/static/*` service worker caching.
 
 ---
 

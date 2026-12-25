@@ -1,0 +1,18 @@
+{
+  "name": "SURAKSHA AI - Digital Safety & Citizen Cyber Defense",
+  "short_name": "Suraksha AI",
+  "description": "AI-Powered Community Cyber Defense & Public Digital Safety Platform",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080D18",
+  "theme_color": "#10B981",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}
+

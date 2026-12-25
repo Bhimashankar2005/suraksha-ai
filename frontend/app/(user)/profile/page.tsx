@@ -17,11 +17,27 @@ import {
   Save,
   KeyRound,
   Calendar,
-  Sparkles
+  Sparkles,
+  Shield,
 } from "lucide-react";
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Button,
+  Badge,
+  Input,
+  PasswordInput,
+  useToast,
+} from "@/components/ui";
 
 export default function ProfilePage() {
   const { user } = useAuth();
+  const { success: toastSuccess, error: toastError } = useToast();
+
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,9 +54,6 @@ export default function ProfilePage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdSuccess, setPwdSuccess] = useState<string | null>(null);
   const [pwdError, setPwdError] = useState<string | null>(null);
@@ -60,8 +73,8 @@ export default function ProfilePage() {
         setPreferredLanguage(data.profile.preferred_language || "en");
         setSeniorMode(Boolean(data.profile.senior_mode));
       }
-    } catch (err: any) {
-      console.error(err);
+    } catch {
+      // User may be guest
     } finally {
       setLoading(false);
     }
@@ -82,8 +95,11 @@ export default function ProfilePage() {
       });
       setProfile(updated);
       setProfileSuccess("Profile updated successfully!");
-    } catch (err: any) {
-      setProfileError(err.message || "Failed to update profile.");
+      toastSuccess("Profile details updated.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update profile.";
+      setProfileError(msg);
+      toastError(msg);
     } finally {
       setProfileSaving(false);
     }
@@ -110,259 +126,239 @@ export default function ProfilePage() {
         new_password: newPassword,
       });
       setPwdSuccess("Password changed successfully.");
+      toastSuccess("Password changed successfully.");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-    } catch (err: any) {
-      setPwdError(err.message || "Failed to change password.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to change password.";
+      setPwdError(msg);
+      toastError(msg);
     } finally {
       setPwdSaving(false);
     }
   };
 
   return (
-    <div className="space-y-8">
-      {/* Page Title */}
-      <div>
-        <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
-          <User className="w-7 h-7 text-cyan-400" />
-          My Profile & Security
-        </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Manage your personal details, language preferences, and account credentials.
-        </p>
-      </div>
+    <div className="space-y-8 max-w-6xl mx-auto w-full">
+      {/* Page Header */}
+      <PageHeader
+        category="ACCOUNT"
+        categoryIcon={<User className="w-3.5 h-3.5 text-emerald-400" />}
+        title="My Profile & Security"
+        description="Manage your account identity, security credentials, and preferred accessibility preferences."
+        breadcrumbs={[
+          { label: "Account" },
+          { label: "Profile" },
+        ]}
+      />
 
-      {/* Profile Overview Banner */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      {/* Profile Overview Card */}
+      <Card className="p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center text-white font-bold text-2xl shadow-lg shadow-cyan-500/20">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white font-bold text-2xl shadow-lg shadow-emerald-500/20 shrink-0">
             {fullName ? fullName.charAt(0).toUpperCase() : user?.email?.charAt(0).toUpperCase() || "U"}
           </div>
-          <div>
+          <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-slate-100">{fullName || user?.full_name || "Citizen"}</h2>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-950 text-cyan-300 border border-cyan-800">
-                {profile?.role || user?.role || "USER"}
-              </span>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                {fullName || user?.full_name || "Verified Citizen"}
+              </h2>
+              <Badge variant="success" size="sm">
+                {profile?.role || user?.role || "CITIZEN"}
+              </Badge>
             </div>
-            <div className="text-xs text-slate-400 flex items-center gap-3 mt-1">
+            <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-3">
               <span className="flex items-center gap-1">
-                <Mail className="w-3.5 h-3.5 text-slate-500" />
-                {profile?.email || user?.email}
+                <Mail className="w-3.5 h-3.5" />
+                {profile?.email || user?.email || "citizen@suraksha.local"}
               </span>
+              <span>•</span>
               <span className="flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                Verified Citizen
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                Protected Account
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-center">
-            <span className="block text-xs text-slate-400">Preferred Language</span>
-            <span className="text-sm font-bold text-cyan-300 uppercase">
+        <div className="flex items-center gap-3 self-stretch md:self-auto">
+          <div className="p-3 bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 rounded-xl text-center flex-1 md:flex-initial">
+            <span className="block text-[10px] text-slate-400 font-semibold uppercase">Language</span>
+            <span className="text-xs font-bold text-slate-900 dark:text-white uppercase font-mono">
               {preferredLanguage === "kn" ? "ಕನ್ನಡ (KN)" : preferredLanguage === "hi" ? "हिन्दी (HI)" : "English (EN)"}
             </span>
           </div>
-          <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-center">
-            <span className="block text-xs text-slate-400">Senior Mode</span>
-            <span className="text-sm font-bold text-amber-300">{seniorMode ? "ACTIVE" : "STANDARD"}</span>
+          <div className="p-3 bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 rounded-xl text-center flex-1 md:flex-initial">
+            <span className="block text-[10px] text-slate-400 font-semibold uppercase">Senior Mode</span>
+            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+              {seniorMode ? "ACTIVE" : "STANDARD"}
+            </span>
           </div>
         </div>
-      </div>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Personal Information Form */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
-          <div className="flex items-center gap-2 pb-4 border-b border-slate-800">
-            <ShieldCheck className="w-5 h-5 text-cyan-400" />
-            <h3 className="text-base font-bold text-slate-100">Personal Information</h3>
-          </div>
+        {/* Personal Details Form */}
+        <Card className="p-6 space-y-5">
+          <CardHeader className="p-0">
+            <CardTitle className="text-base flex items-center gap-2">
+              <User className="w-4 h-4 text-emerald-500" />
+              <span>Personal Information</span>
+            </CardTitle>
+            <CardDescription>
+              Update your citizen display name and contact preferences.
+            </CardDescription>
+          </CardHeader>
 
           {profileSuccess && (
-            <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-700 text-emerald-300 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-              <span>{profileSuccess}</span>
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs">
+              {profileSuccess}
             </div>
           )}
           {profileError && (
-            <div className="p-3 rounded-xl bg-red-950/70 border border-red-700 text-red-300 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-              <span>{profileError}</span>
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs">
+              {profileError}
             </div>
           )}
 
           <form onSubmit={handleUpdateProfile} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Full Name</label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Ramesh Gowda"
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-colors"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Phone Number</label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
-                <input
-                  type="tel"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="+91 9876543210"
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-colors"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Preferred Language</label>
-              <div className="relative">
-                <Globe className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
-                <select
-                  value={preferredLanguage}
-                  onChange={(e) => setPreferredLanguage(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-100 focus:outline-none transition-colors"
-                >
-                  <option value="en">English (Default)</option>
-                  <option value="kn">ಕನ್ನಡ (Kannada)</option>
-                  <option value="hi">हिन्दी (Hindi)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-              <div>
-                <span className="block text-sm font-semibold text-slate-200">Senior Citizen Accessible Mode</span>
-                <span className="text-xs text-slate-400">Enlarges UI fonts and activates high-contrast color scheme</span>
-              </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Full Name
+              </label>
               <input
-                type="checkbox"
-                checked={seniorMode}
-                onChange={(e) => setSeniorMode(e.target.checked)}
-                className="w-5 h-5 accent-cyan-500 rounded cursor-pointer"
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Enter full name"
+                className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={profileSaving}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm shadow-md shadow-cyan-500/20 disabled:opacity-50 transition-all"
-            >
-              <Save className="w-4 h-4" />
-              {profileSaving ? "Saving Changes..." : "Save Profile Changes"}
-            </button>
-          </form>
-        </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Phone Number (Optional)
+              </label>
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                placeholder="+91 98765 43210"
+                className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white font-mono outline-none focus:border-emerald-500"
+              />
+            </div>
 
-        {/* Change Password Form */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
-          <div className="flex items-center gap-2 pb-4 border-b border-slate-800">
-            <KeyRound className="w-5 h-5 text-cyan-400" />
-            <h3 className="text-base font-bold text-slate-100">Change Password</h3>
-          </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Preferred Language
+              </label>
+              <select
+                value={preferredLanguage}
+                onChange={(e) => setPreferredLanguage(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+              >
+                <option value="en">English</option>
+                <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                <option value="hi">हिन्दी (Hindi)</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <input
+                type="checkbox"
+                id="profileSenior"
+                checked={seniorMode}
+                onChange={(e) => setSeniorMode(e.target.checked)}
+                className="w-4 h-4 accent-emerald-500 rounded"
+              />
+              <label htmlFor="profileSenior" className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                Enable Senior Citizen Large-Text Mode
+              </label>
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              loading={profileSaving}
+              className="w-full"
+              leftIcon={<Save className="w-4 h-4" />}
+            >
+              Save Profile Changes
+            </Button>
+          </form>
+        </Card>
+
+        {/* Password Management Form */}
+        <Card className="p-6 space-y-5">
+          <CardHeader className="p-0">
+            <CardTitle className="text-base flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-emerald-500" />
+              <span>Password &amp; Security</span>
+            </CardTitle>
+            <CardDescription>
+              Update your account master password. Must be at least 8 characters.
+            </CardDescription>
+          </CardHeader>
 
           {pwdSuccess && (
-            <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-700 text-emerald-300 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-              <span>{pwdSuccess}</span>
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs">
+              {pwdSuccess}
             </div>
           )}
           {pwdError && (
-            <div className="p-3 rounded-xl bg-red-950/70 border border-red-700 text-red-300 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-              <span>{pwdError}</span>
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs">
+              {pwdError}
             </div>
           )}
 
           <form onSubmit={handleChangePassword} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Current Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
-                <input
-                  type={showCurrent ? "text" : "password"}
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl pl-10 pr-10 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrent(!showCurrent)}
-                  className="absolute right-3 top-3 text-slate-500 hover:text-cyan-400 transition-colors"
-                >
-                  {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Current Password
+              </label>
+              <PasswordInput
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Enter current password"
+              />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">New Password (Min. 8 characters)</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
-                <input
-                  type={showNew ? "text" : "password"}
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl pl-10 pr-10 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNew(!showNew)}
-                  className="absolute right-3 top-3 text-slate-500 hover:text-cyan-400 transition-colors"
-                >
-                  {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                New Password
+              </label>
+              <PasswordInput
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="At least 8 characters"
+              />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Confirm New Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
-                <input
-                  type={showConfirm ? "text" : "password"}
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl pl-10 pr-10 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirm(!showConfirm)}
-                  className="absolute right-3 top-3 text-slate-500 hover:text-cyan-400 transition-colors"
-                >
-                  {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Confirm New Password
+              </label>
+              <PasswordInput
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter new password"
+              />
             </div>
 
-            <button
+            <Button
               type="submit"
-              disabled={pwdSaving}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-sm border border-slate-700 transition-all disabled:opacity-50"
+              variant="outline"
+              loading={pwdSaving}
+              disabled={!currentPassword || !newPassword || !confirmPassword}
+              className="w-full"
+              leftIcon={<Lock className="w-4 h-4" />}
             >
-              <KeyRound className="w-4 h-4" />
-              {pwdSaving ? "Updating Password..." : "Update Password"}
-            </button>
+              Update Password
+            </Button>
           </form>
-        </div>
+        </Card>
       </div>
     </div>
   );
 }
-

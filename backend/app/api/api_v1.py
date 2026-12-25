@@ -2,7 +2,7 @@ from fastapi import APIRouter
 from backend.app.api.endpoints import (
     health, auth, dashboard, scam, url_scanner, image_scanner, chat,
     community_reports, evidence, privacy, demographics, deepfake, education,
-    notifications, admin_management
+    notifications, admin_management, search
 )
 
 api_router = APIRouter()
@@ -21,3 +21,4 @@ api_router.include_router(deepfake.router, prefix="/deepfake", tags=["Deepfake &
 api_router.include_router(education.router, prefix="/education", tags=["Cyber Awareness & Education"])
 api_router.include_router(notifications.router, prefix="/notifications", tags=["In-App Notifications"])
 api_router.include_router(admin_management.router, prefix="/admin", tags=["Admin Security & Monitoring"])
+api_router.include_router(search.router, prefix="/search", tags=["Unified Search"])

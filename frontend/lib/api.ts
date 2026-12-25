@@ -1215,6 +1215,76 @@ export async function broadcastThreatAlert(threatId: string): Promise<any> {
   return res.json();
 }
 
+export interface ModelEvaluationItem {
+  id: string;
+  dataset_name: string;
+  accuracy: number;
+  precision_score: number;
+  recall_score: number;
+  f1_score: number;
+  evaluation_notes?: string | null;
+  evaluated_at: string;
+}
+
+export interface AdminModelItem {
+  id: string;
+  model_name: string;
+  version: string;
+  model_type: string;
+  is_active: boolean;
+  parameters: Record<string, any>;
+  evaluations: ModelEvaluationItem[];
+  created_at: string;
+}
+
+export interface AdminDashboardData {
+  total_users: number;
+  active_users: number;
+  suspended_users: number;
+  total_reports: number;
+  pending_reports: number;
+  verified_reports: number;
+  rejected_reports: number;
+  duplicate_reports: number;
+  total_scans: number;
+  suspicious_urls: number;
+  threat_categories: Record<string, number>;
+  recent_admin_actions: Array<{
+    id: string;
+    action: string;
+    resource_type: string;
+    resource_id: string;
+    details: Record<string, any>;
+    ip_address?: string;
+    admin_email?: string;
+    created_at: string;
+  }>;
+}
+
+export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${API_BASE_URL}/dashboard/admin`, { headers, cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch admin dashboard telemetry: ${res.statusText}`);
+  }
+  return res.json();
+}
+
+export async function fetchAdminModels(): Promise<AdminModelItem[]> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${API_BASE_URL}/admin/models`, { headers, cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch model registry: ${res.statusText}`);
+  }
+  return res.json();
+}
+
 export async function fetchCurrentUserProfile(): Promise<any> {
   const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
   const headers: Record<string, string> = {};
@@ -1269,3 +1339,96 @@ export async function changeUserPassword(payload: {
   }
   return res.json();
 }
+
+// --- Dashboard Telemetry API ---
+
+export interface UserDashboardActivityItem {
+  id: string;
+  activity_type: "SCAM_MESSAGE" | "URL_SCAN" | "COMMUNITY_REPORT" | string;
+  title: string;
+  risk_level?: string | null;
+  status?: string | null;
+  created_at: string;
+}
+
+export interface UserDashboardNotification {
+  id: string;
+  title: string;
+  message: string;
+  category: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface UserDashboardData {
+  total_scans: number;
+  suspicious_detections: number;
+  submitted_reports: number;
+  pending_reports: number;
+  verified_reports: number;
+  recent_activity: UserDashboardActivityItem[];
+  notifications: UserDashboardNotification[];
+}
+
+export async function fetchUserDashboard(authToken?: string): Promise<UserDashboardData> {
+  const token = authToken || (typeof window !== "undefined" ? (localStorage.getItem("suraksha_token") || localStorage.getItem("token")) : null);
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${API_BASE_URL}/dashboard/user`, {
+    headers,
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to fetch citizen dashboard metrics.");
+  }
+  return res.json();
+}
+
+// --- Unified Advanced Search API ---
+
+export interface SearchResultItem {
+  id: string;
+  title: string;
+  snippet: string;
+  category: string;
+  section: "SCANS" | "EVIDENCE" | "COMMUNITY" | "ACADEMY";
+  url: string;
+  created_at?: string | null;
+  risk_score?: number | null;
+  badge?: string | null;
+}
+
+export interface SearchResponse {
+  query: string;
+  total_count: number;
+  results: SearchResultItem[];
+}
+
+export async function performUnifiedSearch(
+  query: string,
+  section: string = "ALL",
+  limit: number = 30
+): Promise<SearchResponse> {
+  const token = typeof window !== "undefined" ? (localStorage.getItem("suraksha_token") || localStorage.getItem("token")) : null;
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const params = new URLSearchParams({
+    q: query,
+    section,
+    limit: String(limit),
+  });
+
+  const res = await fetch(`${API_BASE_URL}/search?${params.toString()}`, {
+    headers,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Search request failed.");
+  }
+  return res.json();
+}
+
+

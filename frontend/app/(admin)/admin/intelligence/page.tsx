@@ -10,9 +10,12 @@ import {
   CheckCircle2,
   AlertTriangle,
   Edit2,
-  Share2,
   Clock,
-  Shield
+  Shield,
+  ShieldAlert,
+  Send,
+  Lock,
+  ExternalLink
 } from "lucide-react";
 import {
   fetchAdminThreats,
@@ -20,14 +23,30 @@ import {
   broadcastThreatAlert,
   AdminThreatItem
 } from "@/lib/api";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Button,
+  Badge,
+  Input,
+  Dialog,
+  Alert,
+  PageHeader,
+  useToast
+} from "@/components/ui";
 
 export default function AdminThreatIntelligencePage() {
+  const { toast } = useToast();
   const [threats, setThreats] = useState<AdminThreatItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeOnly, setActiveOnly] = useState(false);
-  const [broadcastMessage, setBroadcastMessage] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [severityFilter, setSeverityFilter] = useState("ALL");
 
-  // Edit threat modal
+  // Edit threat modal state
   const [editingThreat, setEditingThreat] = useState<AdminThreatItem | null>(null);
   const [editLevel, setEditLevel] = useState<string>("HIGH");
   const [editActive, setEditActive] = useState<boolean>(true);
@@ -39,27 +58,23 @@ export default function AdminThreatIntelligencePage() {
   }, [activeOnly]);
 
   const loadThreats = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
       const data = await fetchAdminThreats(activeOnly);
-      setThreats(data);
-    } catch {
-      // Error
+      setThreats(data || []);
+    } catch (err: any) {
+      console.warn("Error loading threats:", err);
+      setThreats([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleBroadcast = async (threatId: string) => {
-    if (!confirm("Broadcast this verified threat alert to all active platform citizens?")) return;
-
-    try {
-      const res = await broadcastThreatAlert(threatId);
-      setBroadcastMessage(`Threat alert successfully broadcasted to ${res.recipient_count} citizens!`);
-      setTimeout(() => setBroadcastMessage(null), 5000);
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to broadcast threat");
-    }
+  const handleOpenEdit = (t: AdminThreatItem) => {
+    setEditingThreat(t);
+    setEditLevel(t.threat_level);
+    setEditActive(t.is_active);
+    setEditDesc(t.description || "");
   };
 
   const handleSaveThreat = async (e: React.FormEvent) => {
@@ -71,238 +86,274 @@ export default function AdminThreatIntelligencePage() {
       const updated = await updateAdminThreat(editingThreat.id, {
         threat_level: editLevel,
         is_active: editActive,
-        description: editDesc
+        description: editDesc.trim() || undefined
       });
-      setThreats(threats.map(t => t.id === editingThreat.id ? updated : t));
+
+      setThreats((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      toast({ type: "success", title: "Threat Updated", message: `Indicator ${updated.indicator_value} saved.` });
       setEditingThreat(null);
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to update threat");
+    } catch (err: any) {
+      toast({ type: "error", title: "Update Failed", message: err.message || "Failed to save threat." });
     } finally {
       setSaving(false);
     }
   };
 
+  const handleBroadcast = async (threat: AdminThreatItem) => {
+    if (!confirm(`Broadcast emergency alert for ${threat.indicator_value} to all active citizens?`)) return;
+
+    try {
+      const res = await broadcastThreatAlert(threat.id);
+      toast({
+        type: "success",
+        title: "Threat Broadcasted",
+        message: `Alert sent to ${res.recipient_count} citizens.`
+      });
+    } catch (err: any) {
+      toast({
+        type: "error",
+        title: "Broadcast Failed",
+        message: err.message || "Could not broadcast alert."
+      });
+    }
+  };
+
+  const filteredThreats = threats.filter((t) => {
+    if (severityFilter !== "ALL" && t.threat_level !== severityFilter) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      return (
+        t.indicator_value.toLowerCase().includes(q) ||
+        t.indicator_type.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  function getSeverityBadge(level: string) {
+    switch (level) {
+      case "CRITICAL":
+        return <Badge variant="danger" className="text-[10px]">CRITICAL</Badge>;
+      case "HIGH":
+        return <Badge variant="warning" className="text-[10px]">HIGH</Badge>;
+      case "MEDIUM":
+        return <Badge variant="info" className="text-[10px]">MEDIUM</Badge>;
+      default:
+        return <Badge variant="default" className="text-[10px]">{level}</Badge>;
+    }
+  }
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-16">
-      {/* Header Banner */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center shrink-0 border border-cyan-500/30">
-            <Radio className="w-6 h-6" />
+    <div className="space-y-6">
+      {/* Page Header */}
+      <PageHeader
+        title="Threat Intelligence Operations"
+        description="Curate verified threat indicators, calibrate severity classifications, and dispatch high-priority advisories."
+        category="SOC COMMAND"
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={loadThreats}
+            disabled={loading}
+            className="flex items-center gap-1.5 text-xs border-slate-700 bg-slate-900 text-slate-200"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-emerald-400" : ""}`} />
+            <span>Sync Indicators</span>
+          </Button>
+        }
+      />
+
+      {/* Filter and Search Bar */}
+      <Card className="p-4 border-slate-800 bg-[#151F30]">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setActiveOnly(!activeOnly)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                activeOnly
+                  ? "bg-emerald-600 text-white shadow"
+                  : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
+              }`}
+            >
+              {activeOnly ? "Showing Active Only" : "Show Active & Retired"}
+            </button>
+
+            <select
+              value={severityFilter}
+              onChange={(e) => setSeverityFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium"
+            >
+              <option value="ALL">All Severities</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="HIGH">High</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="LOW">Low</option>
+            </select>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-white">SOC Cyber Threat Intelligence Feed</h1>
-              <span className="px-2.5 py-0.5 text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-full">
-                Active IOC Indicators
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-              Curate verified phishing domains, malicious phone numbers, and rogue APKs published to the public defense feed.
-            </p>
+
+          <div className="relative md:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
+            <Input
+              placeholder="Search indicators, domain, hash..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-8 text-xs h-8"
+            />
           </div>
         </div>
+      </Card>
 
-        <button
-          type="button"
-          onClick={loadThreats}
-          className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition-colors flex items-center gap-1.5"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Refresh Feed
-        </button>
-      </div>
-
-      {broadcastMessage && (
-        <div className="p-4 bg-emerald-950/60 border border-emerald-500/50 rounded-2xl text-xs text-emerald-300 flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{broadcastMessage}</span>
-        </div>
-      )}
-
-      {/* Filter Bar */}
-      <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={activeOnly}
-            onChange={(e) => setActiveOnly(e.target.checked)}
-            className="rounded border-slate-700 text-cyan-500 focus:ring-cyan-500 bg-slate-950"
-          />
-          <span>Show Active Indicators Only</span>
-        </label>
-        <span className="text-xs text-slate-400 font-semibold">{threats.length} indicators tracked</span>
-      </div>
-
-      {/* Threats Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+      {/* Threat Indicators List */}
+      <div className="space-y-3">
         {loading ? (
-          <div className="text-center py-12 text-slate-500 text-xs">Loading threat intelligence...</div>
-        ) : threats.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">No threat indicators recorded.</div>
+          <div className="p-12 text-center text-slate-400 text-xs">
+            <div className="w-6 h-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+            Loading threat intelligence repository...
+          </div>
+        ) : filteredThreats.length === 0 ? (
+          <Card className="p-12 text-center border-slate-800 bg-[#151F30]">
+            <Radio className="w-12 h-12 text-slate-600 mx-auto mb-3 opacity-50" />
+            <h3 className="text-sm font-semibold text-slate-100">No Indicators Found</h3>
+            <p className="text-xs text-slate-400 max-w-sm mx-auto mt-1">
+              No threat indicators match the selected filters. Verify reports in the moderation queue to promote new threats.
+            </p>
+          </Card>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-slate-950/80 text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="py-3.5 px-4">Indicator Type</th>
-                  <th className="py-3.5 px-4">Indicator Target Value</th>
-                  <th className="py-3.5 px-4">Threat Level</th>
-                  <th className="py-3.5 px-4">Incidents</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 font-medium">
-                {threats.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-800/40 transition-colors">
-                    <td className="py-3.5 px-4">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-slate-800 border border-slate-700 text-slate-300">
-                        {t.indicator_type}
-                      </span>
-                    </td>
+          <div className="space-y-3">
+            {filteredThreats.map((threat) => (
+              <Card
+                key={threat.id}
+                className="p-4 border-slate-800 bg-[#151F30] hover:border-slate-700 transition flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+              >
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="info" className="text-[10px] font-mono">
+                      {threat.indicator_type}
+                    </Badge>
+                    {getSeverityBadge(threat.threat_level)}
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      {threat.incident_count} reports linked
+                    </span>
+                    {threat.is_active ? (
+                      <Badge variant="success" className="text-[10px]">ACTIVE INTEL</Badge>
+                    ) : (
+                      <Badge variant="default" className="text-[10px]">RETIRED</Badge>
+                    )}
+                  </div>
 
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-white text-xs font-mono">{t.indicator_value}</div>
-                      <div className="text-[11px] text-slate-400 truncate max-w-sm mt-0.5">{t.description}</div>
-                    </td>
+                  <div className="font-mono text-sm font-bold text-emerald-400 truncate">
+                    {threat.indicator_value}
+                  </div>
 
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${
-                          t.threat_level === "CRITICAL"
-                            ? "bg-red-500/20 text-red-300 border-red-500/40"
-                            : t.threat_level === "HIGH"
-                            ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                            : "bg-blue-500/20 text-blue-300 border-blue-500/40"
-                        }`}
-                      >
-                        {t.threat_level}
-                      </span>
-                    </td>
+                  <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
+                    {threat.description}
+                  </p>
 
-                    <td className="py-3.5 px-4 text-cyan-400 font-bold">
-                      {t.incident_count} reports
-                    </td>
+                  <div className="text-[10px] text-slate-500 flex items-center gap-3">
+                    <span>Registered: {new Date(threat.created_at).toLocaleDateString()}</span>
+                    <span>Updated: {new Date(threat.updated_at).toLocaleDateString()}</span>
+                  </div>
+                </div>
 
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                          t.is_active
-                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                            : "bg-slate-800 text-slate-400 border-slate-700"
-                        }`}
-                      >
-                        {t.is_active ? "Broadcasting" : "Retired"}
-                      </span>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingThreat(t);
-                            setEditLevel(t.threat_level);
-                            setEditActive(t.is_active);
-                            setEditDesc(t.description);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-colors flex items-center gap-1"
-                        >
-                          <Edit2 className="w-3 h-3 text-cyan-400" />
-                          Edit
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleBroadcast(t.id)}
-                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1"
-                          title="Broadcast urgent alert to citizens"
-                        >
-                          <Megaphone className="w-3 h-3" />
-                          Broadcast
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                <div className="shrink-0 self-end md:self-center flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleOpenEdit(threat)}
+                    className="text-xs border-slate-700 bg-slate-900 text-slate-200"
+                  >
+                    <Edit2 className="w-3.5 h-3.5 mr-1" />
+                    Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => handleBroadcast(threat)}
+                    className="text-xs flex items-center gap-1.5 bg-red-600 hover:bg-red-500 text-white font-semibold"
+                  >
+                    <Megaphone className="w-3.5 h-3.5" />
+                    Broadcast
+                  </Button>
+                </div>
+              </Card>
+            ))}
           </div>
         )}
       </div>
 
-      {/* Edit Threat Modal */}
-      {editingThreat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-white">Modify Threat Indicator</h3>
-              <button onClick={() => setEditingThreat(null)} className="text-slate-400 hover:text-white">✕</button>
+      {/* DIALOG: Edit Threat Indicator */}
+      <Dialog
+        open={Boolean(editingThreat)}
+        onClose={() => setEditingThreat(null)}
+        title={
+          <div className="flex items-center gap-2">
+            <Radio className="w-5 h-5 text-emerald-400" />
+            <span>Modify Threat Indicator</span>
+          </div>
+        }
+        description="Update severity classification, active advisory status, or public threat description."
+        maxWidth="md"
+      >
+        {editingThreat && (
+          <form onSubmit={handleSaveThreat} className="space-y-4 py-2">
+            <div>
+              <label className="text-xs font-medium text-slate-300">Indicator Value</label>
+              <div className="mt-1 p-2 rounded bg-slate-900 border border-slate-800 font-mono text-xs text-emerald-300">
+                {editingThreat.indicator_value} ({editingThreat.indicator_type})
+              </div>
             </div>
 
-            <form onSubmit={handleSaveThreat} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Target Indicator</label>
-                <div className="p-2.5 bg-slate-950 border border-slate-700 rounded-xl font-mono text-xs text-cyan-400">
-                  {editingThreat.indicator_value}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Threat Level</label>
+                <label className="text-xs font-medium text-slate-300">Threat Severity</label>
                 <select
                   value={editLevel}
                   onChange={(e) => setEditLevel(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-500"
+                  className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-semibold"
                 >
-                  <option value="MEDIUM">MEDIUM</option>
-                  <option value="HIGH">HIGH</option>
                   <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Public Description / Guidance</label>
-                <textarea
-                  rows={3}
-                  value={editDesc}
-                  onChange={(e) => setEditDesc(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-slate-100 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              <label className="flex items-center gap-2 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={editActive}
-                  onChange={(e) => setEditActive(e.target.checked)}
-                  className="rounded border-slate-700 text-cyan-500 focus:ring-cyan-500 bg-slate-950"
-                />
-                <span className="text-xs text-slate-300 font-semibold">Active in Public Threat Feeds</span>
-              </label>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingThreat(null)}
-                  className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs"
+                <label className="text-xs font-medium text-slate-300">Active Status</label>
+                <select
+                  value={String(editActive)}
+                  onChange={(e) => setEditActive(e.target.value === "true")}
+                  className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-semibold"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex-1 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs"
-                >
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
+                  <option value="true">ACTIVE (Broadcastable)</option>
+                  <option value="false">RETIRED / INACTIVE</option>
+                </select>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-300">Threat Advisory Description</label>
+              <textarea
+                rows={3}
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+                placeholder="Description of attack patterns and recommended defense..."
+                className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+              <Button type="button" variant="ghost" onClick={() => setEditingThreat(null)} className="text-xs">
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving} className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white">
+                {saving ? "Saving..." : "Save Changes"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
     </div>
   );
 }
-

@@ -23,7 +23,9 @@ import {
   FileCode,
   Calendar,
   CheckCircle2,
-  Printer
+  Printer,
+  Info,
+  Sparkles,
 } from "lucide-react";
 import {
   uploadEvidenceFile,
@@ -35,8 +37,22 @@ import {
   EvidenceFileItem,
   IncidentReportResponse,
   EvidenceVaultStats,
-  API_BASE_URL
+  API_BASE_URL,
 } from "@/lib/api";
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Button,
+  Badge,
+  Input,
+  Dialog,
+  useToast,
+  EmptyState,
+} from "@/components/ui";
 
 type VaultTab = "vault" | "upload" | "dossiers";
 
@@ -46,10 +62,12 @@ const CATEGORIES = [
   { value: "DIGITAL_ARREST", label: "Digital Arrest / Police Impersonation" },
   { value: "BLACKMAIL", label: "Cyber Harassment & Blackmail" },
   { value: "IDENTITY_THEFT", label: "Identity Theft & SIM Cloning" },
-  { value: "OTHER", label: "Other Cyber Incident" }
+  { value: "OTHER", label: "Other Cyber Incident" },
 ];
 
 export default function EvidenceVaultPage() {
+  const { success: toastSuccess, error: toastError } = useToast();
+
   const [activeTab, setActiveTab] = useState<VaultTab>("vault");
   const [files, setFiles] = useState<EvidenceFileItem[]>([]);
   const [stats, setStats] = useState<EvidenceVaultStats | null>(null);
@@ -81,16 +99,16 @@ export default function EvidenceVaultPage() {
   const loadVaultData = async () => {
     setRefreshing(true);
     try {
-      const [vaultRes, statsRes, dossiersRes] = await Promise.all([
+      const [vaultFiles, vaultStats, userDossiers] = await Promise.all([
         fetchUserVault().catch(() => []),
         fetchUserVaultStats().catch(() => null),
-        fetchIncidentDossiers().catch(() => [])
+        fetchIncidentDossiers().catch(() => []),
       ]);
-      setFiles(vaultRes);
-      if (statsRes) setStats(statsRes);
-      setDossiers(dossiersRes);
-    } catch (err) {
-      console.error("Vault load error:", err);
+      setFiles(vaultFiles);
+      if (vaultStats) setStats(vaultStats);
+      setDossiers(userDossiers);
+    } catch {
+      // User may not be logged in
     } finally {
       setRefreshing(false);
     }
@@ -131,9 +149,12 @@ export default function EvidenceVaultPage() {
       setUploadSuccess(res);
       setSelectedFile(null);
       setUploadDesc("");
+      toastSuccess(`Evidence secured! SHA-256 generated.`);
       loadVaultData();
-    } catch (err: any) {
-      setUploadError(err.message || "Failed to upload evidence.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to upload evidence.";
+      setUploadError(msg);
+      toastError(msg);
     } finally {
       setUploading(false);
     }
@@ -143,16 +164,16 @@ export default function EvidenceVaultPage() {
     if (!confirm("Are you sure you want to permanently delete this evidence file?")) return;
     try {
       await deleteEvidenceFile(fileId);
+      toastSuccess("File removed from vault.");
       loadVaultData();
-    } catch (err: any) {
-      alert("Failed to delete file: " + err.message);
+    } catch (err: unknown) {
+      toastError(err instanceof Error ? err.message : "Failed to delete file.");
     }
   };
 
   const handleDownloadFile = (fileId: string) => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     const url = `${API_BASE_URL}/evidence/${fileId}/download`;
-    // Trigger direct download
     fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
       .then((res) => {
         if (!res.ok) throw new Error("Download failed");
@@ -166,8 +187,9 @@ export default function EvidenceVaultPage() {
         document.body.appendChild(a);
         a.click();
         a.remove();
+        toastSuccess("Download initiated.");
       })
-      .catch((err) => alert("Download error: " + err.message));
+      .catch((err) => toastError("Download error: " + err.message));
   };
 
   const handleToggleEvidenceSelect = (id: string) => {
@@ -191,16 +213,19 @@ export default function EvidenceVaultPage() {
         category: dossierCategory,
         total_financial_loss: Number(financialLoss) || 0.0,
         timeline_summary: timelineSummary.trim(),
-        evidence_file_ids: selectedEvidenceIds
+        evidence_file_ids: selectedEvidenceIds,
       });
       setActiveDossierPreview(res);
       setDossierTitle("");
       setTimelineSummary("");
       setFinancialLoss(0);
       setSelectedEvidenceIds([]);
+      toastSuccess("Incident dossier compiled successfully!");
       loadVaultData();
-    } catch (err: any) {
-      setDossierError(err.message || "Failed to compile dossier.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to compile dossier.";
+      setDossierError(msg);
+      toastError(msg);
     } finally {
       setGeneratingDossier(false);
     }
@@ -210,6 +235,7 @@ export default function EvidenceVaultPage() {
     navigator.clipboard.writeText(text);
     setCopiedHash(id);
     setTimeout(() => setCopiedHash(null), 2000);
+    toastSuccess("SHA-256 hash copied to clipboard.");
   };
 
   const formatBytes = (bytes: number) => {
@@ -221,610 +247,503 @@ export default function EvidenceVaultPage() {
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-cyan-600 to-emerald-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-            <FolderLock className="w-7 h-7 text-white" />
+    <div className="space-y-8 max-w-7xl mx-auto w-full">
+      {/* Page Header */}
+      <PageHeader
+        category="PERSONAL SAFETY"
+        categoryIcon={<FolderLock className="w-3.5 h-3.5 text-emerald-400" />}
+        title="Evidence Vault & Legal Dossiers"
+        description="Preserve tamper-evident digital evidence with cryptographic SHA-256 hashes. Compile FIR-ready incident dossiers for cybercrime.gov.in and police reporting."
+        breadcrumbs={[
+          { label: "Personal Safety" },
+          { label: "Evidence Vault" },
+        ]}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadVaultData}
+              loading={refreshing}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+            >
+              Refresh
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setActiveTab("upload")}
+              leftIcon={<Upload className="w-3.5 h-3.5" />}
+            >
+              Secure File
+            </Button>
           </div>
-          <div>
-            <h1 className="text-xl md:text-2xl font-black text-white flex items-center gap-2">
-              Cybercrime Evidence Vault & Legal Dossiers
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
-                SHA-256 Verified
-              </span>
-            </h1>
-            <p className="text-xs text-slate-400">
-              Tamper-evident evidence storage • Cryptographic integrity hashes • 1930 / cybercrime.gov.in ready
-            </p>
-          </div>
-        </div>
+        }
+      />
 
-        {/* Tab Controls */}
-        <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">
-          <button
-            onClick={() => setActiveTab("vault")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "vault"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Secured Vault ({files.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("upload")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "upload"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Upload Evidence
-          </button>
-          <button
-            onClick={() => setActiveTab("dossiers")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "dossiers"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Police Dossiers ({dossiers.length})
-          </button>
-        </div>
-      </div>
-
-      {/* Official Reporting Callout */}
-      <div className="bg-gradient-to-r from-cyan-950/40 via-slate-900 to-slate-900 border border-cyan-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+      {/* Statutory Guidance Alert */}
+      <Card borderAccent="amber" className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <ShieldAlert className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-300">
-            <strong>OFFICIAL POLICE NOTICE:</strong> SURAKSHA AI preserves cryptographic evidence for legal presentation.
-            To freeze fraudulent bank accounts, call <strong>1930</strong> or register at{" "}
-            <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer" className="text-cyan-400 underline font-semibold">
-              cybercrime.gov.in
-            </a>{" "}
-            within the <strong>Golden Hour</strong>.
+          <ShieldAlert className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 space-y-1">
+            <div className="font-bold text-slate-900 dark:text-white">
+              Statutory Evidence & Police Escalation Notice
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              SURAKSHA AI computes irreversible cryptographic SHA-256 hashes to establish file integrity and timestamping.
+              To freeze fraudulently debited bank funds, dial <strong>1930</strong> immediately within the Golden Hour window or file at{" "}
+              <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer" className="text-emerald-500 underline">
+                cybercrime.gov.in
+              </a>.
+            </p>
           </div>
         </div>
         <a
           href="tel:1930"
-          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shrink-0 text-center transition-colors shadow-md shadow-amber-500/20"
+          className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs shrink-0 transition-colors shadow-sm"
         >
-          CALL 1930
+          Dial 1930
         </a>
-      </div>
+      </Card>
 
-      {/* Vault Telemetry Cards */}
+      {/* Vault Telemetry Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <Card className="p-4 sm:p-5">
           <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
             Secured Files
           </div>
-          <div className="text-2xl font-black text-white mt-1">
+          <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
             {stats ? stats.total_files : files.length}
           </div>
-          <div className="text-[10px] text-cyan-400 mt-0.5">Isolated local storage</div>
-        </div>
+          <div className="text-[10px] text-emerald-500 mt-0.5">Isolated local storage</div>
+        </Card>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <Card className="p-4 sm:p-5">
           <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
             Vault Storage
           </div>
-          <div className="text-2xl font-black text-cyan-400 mt-1">
+          <div className="text-2xl font-bold text-emerald-500 mt-1">
             {stats ? formatBytes(stats.total_size_bytes) : "—"}
           </div>
-          <div className="text-[10px] text-slate-400 mt-0.5">Tamper-evident hashed</div>
-        </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">SHA-256 hashed</div>
+        </Card>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <Card className="p-4 sm:p-5">
           <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Incident Dossiers
+            Compiled Dossiers
           </div>
-          <div className="text-2xl font-black text-emerald-400 mt-1">
+          <div className="text-2xl font-bold text-blue-500 mt-1">
             {stats ? stats.total_incident_reports : dossiers.length}
           </div>
-          <div className="text-[10px] text-slate-400 mt-0.5">FIR-ready dossiers</div>
-        </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">Structured legal dossiers</div>
+        </Card>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <Card className="p-4 sm:p-5">
           <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
             Documented Loss
           </div>
-          <div className="text-2xl font-black text-rose-400 mt-1">
+          <div className="text-2xl font-bold text-red-500 mt-1">
             ₹{stats ? stats.total_documented_loss_inr.toLocaleString("en-IN") : "0"}
           </div>
-          <div className="text-[10px] text-slate-400 mt-0.5">Financial fraud sum</div>
-        </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">Cumulative fraud sum</div>
+        </Card>
       </div>
 
-      {/* TAB 1: EVIDENCE VAULT */}
-      {activeTab === "vault" && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <FileCheck2 className="w-4 h-4 text-emerald-400" />
-              Cryptographic Evidence Repository
-            </h2>
-            <button
-              onClick={loadVaultData}
-              disabled={refreshing}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition-colors"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-cyan-400" : ""}`} />
-              Refresh
-            </button>
-          </div>
+      {/* Vault Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-white/10 pb-3">
+        <button
+          onClick={() => setActiveTab("vault")}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "vault"
+              ? "bg-emerald-500 text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          Secured Files ({files.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("upload")}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "upload"
+              ? "bg-emerald-500 text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          Upload Evidence
+        </button>
+        <button
+          onClick={() => setActiveTab("dossiers")}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "dossiers"
+              ? "bg-emerald-500 text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          Incident Dossiers ({dossiers.length})
+        </button>
+      </div>
 
+      {/* TAB 1: Evidence Files List */}
+      {activeTab === "vault" && (
+        <div className="space-y-4 animate-fade-in">
           {files.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center space-y-3">
-              <FolderLock className="w-12 h-12 text-slate-600 mx-auto" />
-              <h3 className="text-base font-bold text-white">Evidence Vault is Empty</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
-                No evidence files stored yet. Upload bank statements, WhatsApp chat logs, or scam screenshots to generate tamper-evident SHA-256 hashes.
-              </p>
-              <button
-                onClick={() => setActiveTab("upload")}
-                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition-colors"
-              >
-                Upload Evidence File
-              </button>
-            </div>
+            <EmptyState
+              icon={<FolderLock className="w-8 h-8 text-slate-400" />}
+              title="Evidence Vault is Empty"
+              description="No evidence files preserved yet. Upload payment receipts, SMS screenshots, or scam chat exports to secure their cryptographic hashes."
+              action={
+                <Button variant="primary" size="sm" onClick={() => setActiveTab("upload")}>
+                  Upload First Evidence File
+                </Button>
+              }
+            />
           ) : (
             <div className="space-y-3">
               {files.map((file) => (
-                <div
+                <Card
                   key={file.id}
-                  className="bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 shadow-lg space-y-3 transition-all"
+                  className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-emerald-500/40 transition-colors"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-cyan-400 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800">
+                  <div className="space-y-1.5 truncate">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">
                         {file.file_code}
                       </span>
-                      <span className="text-xs font-bold text-white truncate max-w-xs">
+                      <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
                         {file.original_name}
                       </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                      <Badge variant="default" size="sm">
                         {file.incident_category}
-                      </span>
+                      </Badge>
+                      <Badge variant="success" size="sm" dot>
+                        Integrity Verified
+                      </Badge>
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="text-slate-400">{formatBytes(file.file_size_bytes)}</span>
-                      <span className="text-slate-600">•</span>
-                      <span className="text-slate-400">
-                        {new Date(file.created_at).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-
-                  {file.description && (
-                    <p className="text-xs text-slate-300 bg-slate-950 p-2.5 rounded-xl border border-slate-800/80">
-                      {file.description}
-                    </p>
-                  )}
-
-                  {/* Tamper-Evident SHA-256 Bar */}
-                  <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 overflow-hidden">
-                      <span className="text-[10px] uppercase font-bold text-slate-500 shrink-0">
-                        SHA-256:
-                      </span>
-                      <span className="font-mono text-[11px] text-emerald-400 truncate">
-                        {file.sha256_hash}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2 text-xs text-slate-400 font-mono">
+                      <span>SHA-256: {file.sha256_hash.slice(0, 16)}...</span>
                       <button
                         onClick={() => copyToClipboard(file.sha256_hash, file.id)}
-                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 transition-colors"
-                        title="Copy SHA-256 Hash"
+                        className="hover:text-emerald-500 transition-colors"
+                        title="Copy full hash"
                       >
                         {copiedHash === file.id ? (
-                          <>
-                            <Check className="w-3 h-3 text-emerald-400" /> Copied
-                          </>
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
                         ) : (
-                          <>
-                            <Copy className="w-3 h-3" /> Copy Hash
-                          </>
+                          <Copy className="w-3.5 h-3.5" />
                         )}
                       </button>
-                      <button
-                        onClick={() => handleDownloadFile(file.id)}
-                        className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-                        title="Download Original File"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteFile(file.id)}
-                        className="p-1 rounded bg-slate-800 hover:bg-rose-950 text-rose-400 transition-colors"
-                        title="Delete from Vault"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
+
+                    {file.description && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                        {file.description}
+                      </p>
+                    )}
                   </div>
-                </div>
+
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                    <span className="text-xs text-slate-400 mr-2">
+                      {formatBytes(file.file_size_bytes)}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleDownloadFile(file.id)}
+                      leftIcon={<Download className="w-3.5 h-3.5" />}
+                    >
+                      Download
+                    </Button>
+                    <button
+                      onClick={() => handleDeleteFile(file.id)}
+                      className="p-2 text-slate-400 hover:text-red-500 transition-colors"
+                      title="Delete evidence"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </Card>
               ))}
             </div>
           )}
         </div>
       )}
 
-      {/* TAB 2: UPLOAD EVIDENCE */}
+      {/* TAB 2: Upload Evidence File */}
       {activeTab === "upload" && (
-        <div className="max-w-2xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-          <div>
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Upload className="w-5 h-5 text-cyan-400" />
-              Secure Evidence Upload
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Supports JPEG, PNG, WEBP screenshots, PDF bank statements, and TXT logs up to 15MB.
-            </p>
-          </div>
+        <div className="space-y-6 animate-fade-in max-w-3xl mx-auto">
+          <Card className="p-6 space-y-5">
+            <CardHeader className="p-0">
+              <CardTitle>Secure Digital Evidence File</CardTitle>
+              <CardDescription>
+                Upload payment slips, voice notes, chat exports, or emails. A cryptographic SHA-256 hash is computed immediately to establish non-tampering.
+              </CardDescription>
+            </CardHeader>
 
-          {uploadSuccess && (
-            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
-                  <CheckCircle2 className="w-5 h-5" />
-                  Evidence Sealed and Hashed in Vault!
+            {uploadError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs">
+                {uploadError}
+              </div>
+            )}
+
+            <form onSubmit={handleUploadSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Select Evidence File (Max 15MB)
+                </label>
+                <div className="border-2 border-dashed border-slate-200 dark:border-white/10 rounded-2xl p-6 text-center hover:border-emerald-500 transition-colors cursor-pointer">
+                  <input
+                    type="file"
+                    id="evidenceFile"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <label htmlFor="evidenceFile" className="cursor-pointer block space-y-2">
+                    <Upload className="w-8 h-8 text-emerald-500 mx-auto" />
+                    <div className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      {selectedFile ? selectedFile.name : "Click or drag to choose an evidence file"}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Images (PNG, JPG), Audio (WAV, MP3), Documents (PDF, TXT, CSV)
+                    </div>
+                  </label>
                 </div>
-                <button
-                  onClick={() => setUploadSuccess(null)}
-                  className="text-xs text-slate-400 hover:text-white"
-                >
-                  Dismiss
-                </button>
               </div>
-              <div className="text-xs text-slate-300 font-mono">
-                Code: <strong className="text-cyan-400">{uploadSuccess.file_code}</strong>
-              </div>
-              <div className="text-[11px] font-mono text-emerald-400 bg-slate-950 p-2 rounded-lg border border-slate-800 truncate">
-                SHA-256: {uploadSuccess.sha256_hash}
-              </div>
-            </div>
-          )}
 
-          {uploadError && (
-            <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{uploadError}</span>
-            </div>
-          )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Incident Category
+                  </label>
+                  <select
+                    value={uploadCategory}
+                    onChange={(e) => setUploadCategory(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>{c.label}</option>
+                    ))}
+                  </select>
+                </div>
 
-          <form onSubmit={handleUploadSubmit} className="space-y-4">
-            {/* File Dropzone */}
-            <div className="border-2 border-dashed border-slate-800 hover:border-cyan-500/50 rounded-2xl p-6 text-center space-y-2 bg-slate-950/60 transition-colors">
-              <Upload className="w-8 h-8 text-cyan-400 mx-auto" />
-              <div className="text-xs font-bold text-white">
-                {selectedFile ? selectedFile.name : "Select an Evidence File"}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Date & Time of Occurrence
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={uploadDate}
+                    onChange={(e) => setUploadDate(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
               </div>
-              <div className="text-[11px] text-slate-500">
-                {selectedFile
-                  ? `${formatBytes(selectedFile.size)} • Ready for hashing`
-                  : "Drag and drop or browse from your device"}
-              </div>
-              <input
-                type="file"
-                id="evidenceFileInput"
-                onChange={handleFileChange}
-                accept=".jpg,.jpeg,.png,.webp,.pdf,.txt"
-                className="hidden"
-              />
-              <label
-                htmlFor="evidenceFileInput"
-                className="inline-block px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer transition-colors mt-2"
-              >
-                Browse Files
-              </label>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  Incident Category
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Evidence Notes / Context (Optional)
                 </label>
-                <select
-                  value={uploadCategory}
-                  onChange={(e) => setUploadCategory(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
-                >
-                  {CATEGORIES.map((cat) => (
-                    <option key={cat.value} value={cat.value}>
-                      {cat.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  Incident Date & Time
-                </label>
-                <input
-                  type="datetime-local"
-                  value={uploadDate}
-                  onChange={(e) => setUploadDate(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
+                <textarea
+                  rows={3}
+                  value={uploadDesc}
+                  onChange={(e) => setUploadDesc(e.target.value)}
+                  placeholder="e.g. Screenshot of PhonePe transaction showing fake UTR number sent by fraudster..."
+                  className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500 resize-none leading-relaxed"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                Evidence Context / Description
-              </label>
-              <textarea
-                value={uploadDesc}
-                onChange={(e) => setUploadDesc(e.target.value)}
-                placeholder="Describe what this screenshot, PDF, or chat log represents (e.g. fraudulent transaction on Google Pay, threatening WhatsApp call)..."
-                rows={3}
-                className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
-              />
-            </div>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={uploading}
+                disabled={!selectedFile}
+                className="w-full"
+                leftIcon={<Lock className="w-4 h-4" />}
+              >
+                Secure File in Vault
+              </Button>
+            </form>
 
-            <button
-              type="submit"
-              disabled={!selectedFile || uploading}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white font-bold text-xs transition-all shadow-lg shadow-cyan-600/20 disabled:opacity-50"
-            >
-              {uploading ? "Sealing & Calculating SHA-256..." : "Seal in Evidence Vault"}
-            </button>
-          </form>
+            {uploadSuccess && (
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-2 animate-fade-in">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Evidence Hashed and Secured!</span>
+                  </div>
+                  <Badge variant="success" size="sm">
+                    {uploadSuccess.file_code}
+                  </Badge>
+                </div>
+                <div className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all bg-white dark:bg-[#151F30] p-2.5 rounded-lg border border-slate-200 dark:border-white/10">
+                  SHA-256: {uploadSuccess.sha256_hash}
+                </div>
+              </div>
+            )}
+          </Card>
         </div>
       )}
 
-      {/* TAB 3: INCIDENT DOSSIERS (POLICE READY) */}
+      {/* TAB 3: Incident Dossier Compiler */}
       {activeTab === "dossiers" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Dossier Compiler Form (Left 2 cols) */}
-          <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-            <div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <FileText className="w-5 h-5 text-cyan-400" />
-                Compile Structured Police Incident Dossier
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Combines incident narrative, documented financial loss, and cryptographic hashes of attached evidence for direct lodging on <strong>cybercrime.gov.in</strong>.
-              </p>
-            </div>
+        <div className="space-y-6 animate-fade-in max-w-4xl mx-auto">
+          {/* Dossier Compiler Form */}
+          <Card className="p-6 space-y-5">
+            <CardHeader className="p-0">
+              <CardTitle>Compile Official Incident Dossier</CardTitle>
+              <CardDescription>
+                Package multiple evidence items into a structured summary for submission to cyber police or bank chargeback desks.
+              </CardDescription>
+            </CardHeader>
 
             {dossierError && (
-              <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{dossierError}</span>
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs">
+                {dossierError}
               </div>
             )}
 
             <form onSubmit={handleCreateDossier} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2 space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Incident Title
                   </label>
                   <input
                     type="text"
                     value={dossierTitle}
                     onChange={(e) => setDossierTitle(e.target.value)}
-                    placeholder="e.g. Unauthorized UPI debit via Fake SBI KYC APK"
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
-                    required
+                    placeholder="e.g. Unauthorized UPI Withdrawal via Electricity KYC Scam"
+                    className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                    Total Financial Loss (₹ INR)
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Documented Loss (₹ INR)
                   </label>
                   <input
                     type="number"
-                    min="0"
-                    step="0.01"
                     value={financialLoss}
-                    onChange={(e) => setFinancialLoss(parseFloat(e.target.value) || 0)}
-                    placeholder="e.g. 50000"
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
+                    onChange={(e) => setFinancialLoss(Number(e.target.value))}
+                    placeholder="0"
+                    min="0"
+                    className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white font-mono outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  Chronological Timeline Summary
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Incident Chronology & Timeline Summary
                 </label>
                 <textarea
+                  rows={4}
                   value={timelineSummary}
                   onChange={(e) => setTimelineSummary(e.target.value)}
-                  placeholder="Detail the sequence: 1. Received scam message at 10:00 AM. 2. Clicked link at 10:15 AM. 3. Bank debited ₹50,000 via UTR 123456789012 at 10:20 AM..."
-                  rows={4}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
-                  required
+                  placeholder="Outline the sequence of events (e.g. 10:15 AM: Received SMS from +91... -> 10:20 AM: Clicked link -> 10:25 AM: Money debited from account...)"
+                  className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500 resize-none leading-relaxed"
                 />
               </div>
 
-              {/* Attach Evidence Files Selector */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  Select Evidence to Seal into Dossier ({selectedEvidenceIds.length} selected)
-                </label>
-                {files.length === 0 ? (
-                  <div className="text-xs text-slate-500 p-3 bg-slate-950 rounded-xl border border-slate-800">
-                    No evidence files found in vault. Upload files first under "Upload Evidence".
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-48 overflow-y-auto p-2 bg-slate-950 rounded-xl border border-slate-800">
+              {/* Select Evidence Attachments */}
+              {files.length > 0 && (
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Attach Cryptographic Evidence Files ({selectedEvidenceIds.length} selected)
+                  </label>
+                  <div className="max-h-48 overflow-y-auto space-y-2 border border-slate-200 dark:border-white/10 rounded-xl p-3 bg-slate-50 dark:bg-[#101827]">
                     {files.map((file) => (
-                      <label
+                      <div
                         key={file.id}
-                        className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-900 cursor-pointer text-xs"
+                        onClick={() => handleToggleEvidenceSelect(file.id)}
+                        className={`p-2.5 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                          selectedEvidenceIds.includes(file.id)
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                            : "bg-white dark:bg-[#151F30] border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300"
+                        }`}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 truncate">
                           <input
                             type="checkbox"
                             checked={selectedEvidenceIds.includes(file.id)}
-                            onChange={() => handleToggleEvidenceSelect(file.id)}
-                            className="rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-0"
+                            onChange={() => {}}
+                            className="accent-emerald-500"
                           />
-                          <span className="font-mono text-cyan-400 font-bold">{file.file_code}</span>
-                          <span className="text-white truncate max-w-xs">{file.original_name}</span>
+                          <span className="font-mono font-semibold">{file.file_code}</span>
+                          <span className="truncate">{file.original_name}</span>
                         </div>
-                        <span className="font-mono text-[10px] text-slate-500">
-                          {file.sha256_hash.slice(0, 12)}...
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {file.sha256_hash.slice(0, 8)}...
                         </span>
-                      </label>
+                      </div>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              <button
+              <Button
                 type="submit"
-                disabled={generatingDossier}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs transition-all shadow-lg shadow-cyan-600/20 disabled:opacity-50"
+                variant="primary"
+                loading={generatingDossier}
+                className="w-full"
+                leftIcon={<FileText className="w-4 h-4" />}
               >
-                {generatingDossier ? "Compiling Cryptographic Dossier..." : "Compile Incident Dossier"}
-              </button>
+                Compile Legal Dossier
+              </Button>
             </form>
-          </div>
+          </Card>
 
-          {/* Dossiers History & Active Preview (Right 1 col) */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-              <FileCheck2 className="w-4 h-4 text-emerald-400" />
-              Compiled Dossiers ({dossiers.length})
+          {/* Compiled Dossiers Feed */}
+          <div className="space-y-3">
+            <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Compiled Incident Dossiers ({dossiers.length})
             </h3>
-
             {dossiers.length === 0 ? (
-              <div className="p-4 bg-slate-900 border border-slate-800 rounded-xl text-center text-xs text-slate-500">
-                No dossiers compiled yet. Fill out the form to package your evidence.
+              <div className="p-8 text-center text-xs text-slate-400">
+                No legal dossiers compiled yet. Fill out the form above to generate your first incident file.
               </div>
             ) : (
-              <div className="space-y-2 max-h-96 overflow-y-auto">
-                {dossiers.map((dos) => (
-                  <div
-                    key={dos.id}
-                    onClick={() => setActiveDossierPreview(dos)}
-                    className="p-3 bg-slate-900 border border-slate-800 hover:border-cyan-500/50 rounded-xl cursor-pointer transition-colors space-y-1"
-                  >
-                    <div className="text-xs font-bold text-white truncate">{dos.incident_title}</div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>Loss: ₹{dos.total_financial_loss.toLocaleString("en-IN")}</span>
-                      <span>{dos.evidence_files.length} Files Attached</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Dossier Printable / Inspection Modal */}
-      {activeDossierPreview && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                  Structured Cyber Incident Dossier
-                </h3>
-                <div className="text-xs text-slate-400">
-                  Ready for official FIR filing at cybercrime.gov.in
-                </div>
-              </div>
-              <button
-                onClick={() => setActiveDossierPreview(null)}
-                className="text-slate-400 hover:text-white p-1 text-sm font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Dossier Content */}
-            <div className="space-y-3 text-xs leading-relaxed">
-              <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2">
-                <div className="text-sm font-bold text-cyan-400">{activeDossierPreview.incident_title}</div>
-                <div className="grid grid-cols-2 gap-2 text-slate-300">
-                  <div>
-                    Category: <strong className="text-white">{activeDossierPreview.category}</strong>
-                  </div>
-                  <div>
-                    Documented Loss:{" "}
-                    <strong className="text-rose-400">
-                      ₹{activeDossierPreview.total_financial_loss.toLocaleString("en-IN")}
-                    </strong>
-                  </div>
-                </div>
-                <div className="pt-2 border-t border-slate-800/80 text-slate-400">
-                  Timeline Narrative:
-                </div>
-                <p className="text-slate-200 whitespace-pre-line">{activeDossierPreview.timeline_summary}</p>
-              </div>
-
-              {/* Attached Evidence Manifest */}
-              <div className="space-y-2">
-                <div className="font-bold text-slate-300">
-                  Cryptographic Evidence Manifest ({activeDossierPreview.evidence_files.length} items):
-                </div>
-                <div className="space-y-1.5">
-                  {activeDossierPreview.evidence_files.map((file) => (
-                    <div
-                      key={file.id}
-                      className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
-                    >
-                      <div>
-                        <span className="font-mono text-cyan-400 font-bold">{file.file_code}: </span>
-                        <span className="text-white">{file.original_name}</span>
+              dossiers.map((d) => (
+                <Card key={d.id} className="p-5 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400">
+                          DOSSIER-{d.id.slice(0, 8).toUpperCase()}
+                        </span>
+                        <Badge variant="default" size="sm">
+                          {d.category}
+                        </Badge>
+                        {d.total_financial_loss > 0 && (
+                          <Badge variant="danger" size="sm">
+                            ₹{d.total_financial_loss.toLocaleString("en-IN")} Loss
+                          </Badge>
+                        )}
                       </div>
-                      <span className="font-mono text-[10px] text-emerald-400 shrink-0">
-                        SHA: {file.sha256_hash.slice(0, 16)}...
-                      </span>
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-white mt-1">
+                        {d.incident_title}
+                      </h4>
                     </div>
-                  ))}
-                </div>
-              </div>
 
-              {/* Statutory Notice */}
-              <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-[11px] text-amber-200">
-                {activeDossierPreview.disclaimer}
-              </div>
-            </div>
+                    <span className="text-[11px] text-slate-400">
+                      {new Date(d.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
 
-            <div className="flex gap-2 pt-2 border-t border-slate-800">
-              <button
-                onClick={() => window.print()}
-                className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5"
-              >
-                <Printer className="w-3.5 h-3.5" /> Print Dossier
-              </button>
-              <button
-                onClick={() => {
-                  const blob = new Blob([JSON.stringify(activeDossierPreview, null, 2)], {
-                    type: "application/json"
-                  });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `incident-dossier-${activeDossierPreview.id.slice(0, 8)}.json`;
-                  a.click();
-                }}
-                className="flex-1 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-md shadow-cyan-600/20"
-              >
-                <Download className="w-3.5 h-3.5" /> Export JSON
-              </button>
-            </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {d.timeline_summary}
+                  </p>
+
+                  <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-xs text-slate-400">
+                    <span>{d.evidence_files.length} Cryptographic Evidence Attachments</span>
+                    <span className="font-mono text-[11px]">Ref: {d.id.slice(0, 8)}</span>
+                  </div>
+                </Card>
+              ))
+            )}
           </div>
         </div>
       )}
     </div>
   );
 }
-

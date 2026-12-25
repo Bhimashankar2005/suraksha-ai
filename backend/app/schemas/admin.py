@@ -63,3 +63,23 @@ class AdminThreatUpdateRequest(BaseModel):
     is_active: Optional[bool] = None
     description: Optional[str] = None
 
+class ModelEvaluationItem(BaseModel):
+    id: str
+    dataset_name: str
+    accuracy: float
+    precision_score: float
+    recall_score: float
+    f1_score: float
+    evaluation_notes: Optional[str] = None
+    evaluated_at: datetime
+
+class AdminModelItem(BaseModel):
+    id: str
+    model_name: str
+    version: str
+    model_type: str
+    is_active: bool
+    parameters: Dict[str, Any] = {}
+    evaluations: List[ModelEvaluationItem] = []
+    created_at: datetime
+

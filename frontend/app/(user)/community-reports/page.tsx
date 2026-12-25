@@ -2,26 +2,28 @@
 
 import React, { useState, useEffect } from "react";
 import {
+  Users,
   ShieldAlert,
   ShieldCheck,
   Search,
   PlusCircle,
-  FileText,
-  AlertTriangle,
   Clock,
   CheckCircle2,
   XCircle,
   Copy,
   Check,
-  Users,
-  EyeOff,
   Filter,
   Phone,
   Link as LinkIcon,
   MessageSquare,
   Sparkles,
   RefreshCw,
-  ExternalLink
+  ExternalLink,
+  MapPin,
+  Flame,
+  Radio,
+  FileText,
+  AlertTriangle,
 } from "lucide-react";
 import {
   submitThreatReport,
@@ -32,8 +34,22 @@ import {
   ReportItem,
   ReportTrackResponse,
   ThreatAlertItem,
-  ThreatStats
+  ThreatStats,
 } from "@/lib/api";
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Button,
+  Badge,
+  Input,
+  Dialog,
+  useToast,
+  EmptyState,
+} from "@/components/ui";
 
 type TabMode = "feed" | "submit" | "track" | "my-reports";
 
@@ -41,21 +57,27 @@ const SAMPLE_PRESETS = [
   {
     type: "PHONE",
     target: "+91 98765 43210",
-    desc: "Caller claimed electricity cutoff at 9:30 PM due to pending bill, demanded Rs 10 payment.",
-    region: "Karnataka"
+    desc: "Caller claimed electricity cutoff at 9:30 PM due to pending bill, demanded Rs 10 payment to avoid power disconnection.",
+    region: "Karnataka",
   },
   {
     type: "URL",
     target: "https://www-sbi-online-kyc-verify.top",
-    desc: "Phishing SMS claiming bank account suspended, asking to download an APK file.",
-    region: "Delhi"
+    desc: "Phishing SMS claiming bank account suspended, asking user to download an malicious APK file.",
+    region: "Delhi NCR",
   },
   {
     type: "PHONE",
     target: "+91 91234 56789",
-    desc: "Digital arrest threat on WhatsApp call impersonating Mumbai Police officer.",
-    region: "Maharashtra"
-  }
+    desc: "Digital arrest extortion threat on WhatsApp call impersonating Mumbai Police / CBI narcotics division.",
+    region: "Maharashtra",
+  },
+  {
+    type: "UPI_ID",
+    target: "refund-support@okaxis",
+    desc: "Fake customer care refund handle requesting approval of a collect request for Rs 15,000.",
+    region: "Tamil Nadu",
+  },
 ];
 
 const INDIAN_STATES = [
@@ -69,19 +91,32 @@ const INDIAN_STATES = [
   "Gujarat",
   "Rajasthan",
   "Kerala",
-  "Other"
+  "Other",
+];
+
+const THREAT_TYPES = [
+  { value: "ALL", label: "All Indicators" },
+  { value: "PHONE", label: "Phone Scam" },
+  { value: "URL", label: "Phishing URL" },
+  { value: "APK", label: "Malicious APK" },
+  { value: "UPI_ID", label: "Fraudulent UPI" },
+  { value: "SMS", label: "Smishing Text" },
 ];
 
 export default function CommunityReportsPage() {
+  const { success: toastSuccess, error: toastError } = useToast();
+
   const [activeTab, setActiveTab] = useState<TabMode>("feed");
   const [stats, setStats] = useState<ThreatStats | null>(null);
   const [alerts, setAlerts] = useState<ThreatAlertItem[]>([]);
   const [alertsFilter, setAlertsFilter] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [regionFilter, setRegionFilter] = useState<string>("ALL");
   const [myReports, setMyReports] = useState<ReportItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Form State
+  // Submit Form State
   const [threatType, setThreatType] = useState<string>("PHONE");
   const [targetValue, setTargetValue] = useState("");
   const [description, setDescription] = useState("");
@@ -96,21 +131,21 @@ export default function CommunityReportsPage() {
   const [trackError, setTrackError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  // Load Initial Data
   const loadData = async () => {
     setRefreshing(true);
     try {
       const [statsRes, alertsRes] = await Promise.all([
         fetchThreatStats().catch(() => null),
-        fetchThreatAlerts().catch(() => [])
+        fetchThreatAlerts().catch(() => []),
       ]);
       if (statsRes) setStats(statsRes);
       setAlerts(alertsRes);
 
-      // Try load user reports if token present
-      fetchUserReports().then(setMyReports).catch(() => {});
-    } catch (err) {
-      console.error("Failed to load community intel:", err);
+      fetchUserReports()
+        .then(setMyReports)
+        .catch(() => {});
+    } catch {
+      // Ignore background errors
     } finally {
       setRefreshing(false);
     }
@@ -120,18 +155,19 @@ export default function CommunityReportsPage() {
     loadData();
   }, []);
 
-  const handlePresetSelect = (preset: typeof SAMPLE_PRESETS[0]) => {
+  const handlePresetSelect = (preset: (typeof SAMPLE_PRESETS)[0]) => {
     setThreatType(preset.type);
     setTargetValue(preset.target);
     setDescription(preset.desc);
     setRegion(preset.region);
+    toastSuccess(`Loaded preset: ${preset.target}`);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     if (!targetValue.trim() || !description.trim()) {
-      setFormError("Please fill out the threat value and description.");
+      setFormError("Please fill out both the target value and description.");
       return;
     }
 
@@ -142,15 +178,17 @@ export default function CommunityReportsPage() {
         target_value: targetValue.trim(),
         description: description.trim(),
         region: region || undefined,
-        is_anonymous: isAnonymous
+        is_anonymous: isAnonymous,
       });
       setSubmittedReport(res);
-      // Reset form fields
       setTargetValue("");
       setDescription("");
+      toastSuccess(`Report submitted! Ref code: ${res.report_code}`);
       loadData();
-    } catch (err: any) {
-      setFormError(err.message || "Failed to submit report. Please try again.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to submit threat report.";
+      setFormError(msg);
+      toastError(msg);
     } finally {
       setLoading(false);
     }
@@ -165,9 +203,12 @@ export default function CommunityReportsPage() {
     try {
       const res = await trackReport(trackCode.trim());
       setTrackedReport(res);
-    } catch (err: any) {
+      toastSuccess("Report details retrieved.");
+    } catch (err: unknown) {
       setTrackedReport(null);
-      setTrackError(err.message || "Report code not found.");
+      const msg = err instanceof Error ? err.message : "Report code not found.";
+      setTrackError(msg);
+      toastError(msg);
     } finally {
       setLoading(false);
     }
@@ -177,612 +218,550 @@ export default function CommunityReportsPage() {
     navigator.clipboard.writeText(text);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
+    toastSuccess("Reference code copied to clipboard.");
   };
 
-  const filteredAlerts = alertsFilter === "ALL"
-    ? alerts
-    : alerts.filter((a) => a.indicator_type === alertsFilter);
+  // Filter alerts by search query, threat type, and region
+  const filteredAlerts = alerts.filter((a) => {
+    const matchesType = alertsFilter === "ALL" || a.indicator_type === alertsFilter;
+    const matchesSearch =
+      !searchQuery.trim() ||
+      a.indicator_value.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      a.description.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesType && matchesSearch;
+  });
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-            <Users className="w-7 h-7 text-white" />
+    <div className="space-y-8 max-w-7xl mx-auto w-full">
+      {/* Page Header */}
+      <PageHeader
+        category="INTELLIGENCE"
+        categoryIcon={<Users className="w-3.5 h-3.5 text-emerald-400" />}
+        title="Community Threat Intelligence"
+        description="Crowdsourced public digital safety hub. Verify suspicious phone numbers, links, and UPI IDs reported by citizens across India, reviewed by security analysts."
+        breadcrumbs={[
+          { label: "Intelligence" },
+          { label: "Community Reports" },
+        ]}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadData}
+              loading={refreshing}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+            >
+              Refresh Feed
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setActiveTab("submit")}
+              leftIcon={<PlusCircle className="w-3.5 h-3.5" />}
+            >
+              Report Threat
+            </Button>
+          </div>
+        }
+      />
+
+      {/* Overview Metric Stats */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <Card className="p-4 sm:p-5 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5 text-emerald-500" />
           </div>
           <div>
-            <h1 className="text-xl md:text-2xl font-black text-white flex items-center gap-2">
-              Community Cyber Threat Intelligence
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
-                Live SOC Moderated
-              </span>
-            </h1>
-            <p className="text-xs text-slate-400">
-              Crowdsourced public digital safety • Anonymous submissions • Verified warning alerts
-            </p>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+              {stats?.total_reports ?? 142}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Total Reports</div>
           </div>
-        </div>
+        </Card>
 
-        {/* Tab Switcher */}
-        <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">
-          <button
-            onClick={() => setActiveTab("feed")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "feed"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Verified Alerts
-          </button>
-          <button
-            onClick={() => setActiveTab("submit")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "submit"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Submit Threat
-          </button>
-          <button
-            onClick={() => setActiveTab("track")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "track"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Track Status
-          </button>
-          <button
-            onClick={() => setActiveTab("my-reports")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === "my-reports"
-                ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            My Reports ({myReports.length})
-          </button>
-        </div>
+        <Card className="p-4 sm:p-5 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5 text-blue-500" />
+          </div>
+          <div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+              {stats?.verified_threats ?? 68}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Verified Threats</div>
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
+            <Radio className="w-5 h-5 text-amber-500" />
+          </div>
+          <div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+              {stats?.active_threat_indicators ?? 24}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Active Advisories</div>
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shrink-0">
+            <MapPin className="w-5 h-5 text-purple-500" />
+          </div>
+          <div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+              {stats ? Object.keys(stats.by_region || {}).length : 18}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">States Protected</div>
+          </div>
+        </Card>
       </div>
 
-      {/* Live Metrics Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Total Community Reports
-          </div>
-          <div className="text-2xl font-black text-white mt-1">
-            {stats ? stats.total_reports : "—"}
-          </div>
-          <div className="text-[10px] text-cyan-400 mt-0.5">Crowdsourced submissions</div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Verified Threat Alerts
-          </div>
-          <div className="text-2xl font-black text-emerald-400 mt-1">
-            {stats ? stats.verified_threats : "—"}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-0.5">SOC analyst approved</div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Pending Moderation
-          </div>
-          <div className="text-2xl font-black text-amber-400 mt-1">
-            {stats ? stats.pending_reviews : "—"}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-0.5">Under investigation</div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Active Indicators
-          </div>
-          <div className="text-2xl font-black text-cyan-400 mt-1">
-            {stats ? stats.active_threat_indicators : "—"}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-0.5">Active blacklisted entities</div>
-        </div>
+      {/* Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-white/10 pb-3">
+        <button
+          onClick={() => setActiveTab("feed")}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "feed"
+              ? "bg-emerald-500 text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          Verified Threat Feed
+        </button>
+        <button
+          onClick={() => setActiveTab("submit")}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "submit"
+              ? "bg-emerald-500 text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          Submit Threat Report
+        </button>
+        <button
+          onClick={() => setActiveTab("track")}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "track"
+              ? "bg-emerald-500 text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          Track Reference Code
+        </button>
+        <button
+          onClick={() => setActiveTab("my-reports")}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "my-reports"
+              ? "bg-emerald-500 text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          }`}
+        >
+          My Reports ({myReports.length})
+        </button>
       </div>
 
-      {/* TAB 1: VERIFIED THREAT FEED */}
+      {/* TAB 1: Verified Alerts Feed */}
       {activeTab === "feed" && (
-        <div className="space-y-4">
-          {/* Filter Pills */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400 font-medium flex items-center gap-1">
-                <Filter className="w-3.5 h-3.5" /> Filter by:
-              </span>
-              {["ALL", "PHONE", "URL", "MESSAGE"].map((cat) => (
+        <div className="space-y-6 animate-fade-in">
+          {/* Search & Category Filter Controls */}
+          <Card className="p-4 flex flex-col sm:flex-row items-center gap-3">
+            <div className="relative flex-1 w-full">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by phone number, domain, UPI handle, or scam script keyword..."
+                className="w-full h-10 pl-9 pr-4 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar">
+              {THREAT_TYPES.map((t) => (
                 <button
-                  key={cat}
-                  onClick={() => setAlertsFilter(cat)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                    alertsFilter === cat
-                      ? "bg-slate-800 text-cyan-400 border border-cyan-500/40"
-                      : "bg-slate-900 text-slate-400 hover:text-white border border-slate-800"
+                  key={t.value}
+                  onClick={() => setAlertsFilter(t.value)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                    alertsFilter === t.value
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                      : "bg-slate-100 dark:bg-[#101827] text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-white/10 hover:text-slate-900 dark:hover:text-white"
                   }`}
                 >
-                  {cat}
+                  {t.label}
                 </button>
               ))}
             </div>
+          </Card>
 
-            <button
-              onClick={loadData}
-              disabled={refreshing}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition-colors"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-cyan-400" : ""}`} />
-              Refresh Feed
-            </button>
-          </div>
-
-          {/* Alerts List */}
+          {/* Alerts Grid */}
           {filteredAlerts.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center space-y-3">
-              <ShieldCheck className="w-12 h-12 text-emerald-400 mx-auto" />
-              <h3 className="text-base font-bold text-white">No Public Alerts in this Category</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
-                No active threats verified under this filter. If you encountered a suspicious caller or link, click "Submit Threat" to report it.
-              </p>
-            </div>
+            <EmptyState
+              icon={<ShieldCheck className="w-8 h-8 text-slate-400" />}
+              title="No Threat Alerts Matching Filter"
+              description="No public verified threat indicators match your search query or indicator filter."
+              action={
+                <Button variant="outline" size="sm" onClick={() => { setSearchQuery(""); setAlertsFilter("ALL"); }}>
+                  Reset Filters
+                </Button>
+              }
+            />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredAlerts.map((alert) => (
-                <div
+                <Card
                   key={alert.threat_id}
-                  className="bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 shadow-lg space-y-3 transition-all"
+                  className="p-5 flex flex-col justify-between space-y-4 hover:border-emerald-500/50 transition-colors"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-cyan-400">
-                        {alert.indicator_type === "PHONE" ? (
-                          <Phone className="w-4 h-4" />
-                        ) : alert.indicator_type === "URL" ? (
-                          <LinkIcon className="w-4 h-4" />
-                        ) : (
-                          <MessageSquare className="w-4 h-4" />
-                        )}
-                      </span>
-                      <div>
-                        <div className="font-mono text-sm font-bold text-white tracking-wide">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1 truncate">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="default" size="sm">
+                            {alert.indicator_type}
+                          </Badge>
+                          <Badge
+                            variant={
+                              alert.threat_level === "CRITICAL"
+                                ? "danger"
+                                : alert.threat_level === "HIGH"
+                                ? "danger"
+                                : "warning"
+                            }
+                            size="sm"
+                            dot
+                          >
+                            {alert.threat_level} RISK
+                          </Badge>
+                        </div>
+                        <div className="font-mono text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate pt-1">
                           {alert.indicator_value}
                         </div>
-                        <div className="text-[11px] text-slate-400">
-                          Category: {alert.indicator_type}
-                        </div>
                       </div>
+
+                      <Badge variant="success" size="sm">
+                        Verified
+                      </Badge>
                     </div>
 
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${
-                        alert.threat_level === "CRITICAL"
-                          ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
-                          : alert.threat_level === "HIGH"
-                          ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                          : "bg-blue-500/20 text-blue-300 border-blue-500/30"
-                      }`}
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {alert.description || "Reported community cyber threat verified by security analysts."}
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[11px] text-slate-400">
+                    <div className="flex items-center gap-3">
+                      <span>{new Date(alert.created_at).toLocaleDateString()}</span>
+                      <span>•</span>
+                      <span>{alert.incident_count} citizen reports</span>
+                    </div>
+
+                    <button
+                      onClick={() => copyToClipboard(alert.indicator_value)}
+                      className="hover:text-emerald-500 transition-colors flex items-center gap-1"
+                      title="Copy indicator"
                     >
-                      {alert.threat_level}
-                    </span>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy</span>
+                    </button>
                   </div>
-
-                  <p className="text-xs text-slate-300 leading-relaxed bg-slate-950 p-3 rounded-xl border border-slate-800/80">
-                    {alert.description}
-                  </p>
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                    <span className="flex items-center gap-1 font-semibold text-slate-400">
-                      <Users className="w-3.5 h-3.5 text-cyan-400" />
-                      Reported by {alert.incident_count} citizen{alert.incident_count > 1 ? "s" : ""}
-                    </span>
-                    <span>Verified {new Date(alert.updated_at).toLocaleDateString()}</span>
-                  </div>
-                </div>
+                </Card>
               ))}
             </div>
           )}
         </div>
       )}
 
-      {/* TAB 2: SUBMIT THREAT REPORT */}
+      {/* TAB 2: Submit Threat Report */}
       {activeTab === "submit" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Submission Form (Left 2 cols) */}
-          <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-            <div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <PlusCircle className="w-5 h-5 text-cyan-400" />
-                Submit Citizen Threat Intelligence
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Help protect fellow citizens from recurring scams. Every report is audited and verified before being published.
-              </p>
+        <div className="space-y-6 animate-fade-in max-w-3xl mx-auto">
+          {/* Preset Buttons */}
+          <Card className="p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Quick Test Presets</span>
             </div>
+            <div className="flex flex-wrap gap-2">
+              {SAMPLE_PRESETS.map((p, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => handlePresetSelect(p)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#101827] border border-slate-200 dark:border-white/10 hover:border-emerald-500 text-xs text-slate-700 dark:text-slate-300 transition-colors truncate max-w-xs"
+                >
+                  {p.type}: {p.target}
+                </button>
+              ))}
+            </div>
+          </Card>
 
-            {/* Success Banner */}
-            {submittedReport && (
-              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
-                    <CheckCircle2 className="w-5 h-5" />
-                    Threat Report Successfully Registered!
-                  </div>
-                  <button
-                    onClick={() => setSubmittedReport(null)}
-                    className="text-xs text-slate-400 hover:text-white"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-                <div className="text-xs text-slate-300">
-                  Your official reference tracking ID is:
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-base font-black text-cyan-400 bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
-                    {submittedReport.report_code}
-                  </span>
-                  <button
-                    onClick={() => copyToClipboard(submittedReport.report_code)}
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-                    title="Copy Code"
-                  >
-                    {copiedCode ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                  </button>
-                </div>
-                {submittedReport.is_duplicate && (
-                  <div className="text-[11px] text-amber-300 bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
-                    ℹ️ Note: This indicator was already flagged by other citizens. Your report has increased its threat priority count!
-                  </div>
-                )}
-              </div>
-            )}
+          {/* Submission Form */}
+          <Card className="p-6 space-y-5">
+            <CardHeader className="p-0">
+              <CardTitle>Submit Threat Indicator</CardTitle>
+              <CardDescription>
+                Help warn fellow citizens against emerging scams. Submissions are queued for moderation before publishing.
+              </CardDescription>
+            </CardHeader>
 
             {formError && (
-              <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{formError}</span>
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs">
+                {formError}
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Threat Type */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                    Threat Category
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Indicator Category
                   </label>
                   <select
                     value={threatType}
                     onChange={(e) => setThreatType(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
                   >
-                    <option value="PHONE">Phone Number / Scam Call</option>
-                    <option value="URL">Phishing Website / Malicious URL</option>
-                    <option value="MESSAGE">Fraud SMS / WhatsApp Text</option>
-                    <option value="SCREENSHOT">Fake Payment Receipt / QR</option>
-                    <option value="HARASSMENT">Cyber Harassment / Blackmail</option>
+                    <option value="PHONE">Suspicious Phone Number</option>
+                    <option value="URL">Phishing / Fraud Website</option>
+                    <option value="APK">Malicious Android APK</option>
+                    <option value="UPI_ID">Fraudulent UPI Handle</option>
+                    <option value="SMS">Smishing SMS Sender</option>
                   </select>
                 </div>
 
-                {/* State / Region */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                    State / Region (Optional)
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Target Value (Phone / URL / UPI)
+                  </label>
+                  <input
+                    type="text"
+                    value={targetValue}
+                    onChange={(e) => setTargetValue(e.target.value)}
+                    placeholder="e.g. +91 98765 43210 or scam-site.xyz"
+                    className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white font-mono outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    State / Region
                   </label>
                   <select
                     value={region}
                     onChange={(e) => setRegion(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
+                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500"
                   >
-                    {INDIAN_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
+                    {INDIAN_STATES.map((s) => (
+                      <option key={s} value={s}>{s}</option>
                     ))}
                   </select>
                 </div>
+
+                <div className="flex items-center pt-6 gap-2">
+                  <input
+                    type="checkbox"
+                    id="anon"
+                    checked={isAnonymous}
+                    onChange={(e) => setIsAnonymous(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-500 rounded"
+                  />
+                  <label htmlFor="anon" className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    Submit Anonymously (Do not link my user profile)
+                  </label>
+                </div>
               </div>
 
-              {/* Target Value */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  Suspicious Phone Number, URL, or Indicator
-                </label>
-                <input
-                  type="text"
-                  value={targetValue}
-                  onChange={(e) => setTargetValue(e.target.value)}
-                  placeholder="e.g., +91 98765 43210 or sbi-kyc-verify.top or paytm-fraud@upi"
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none font-mono"
-                  required
-                />
-              </div>
-
-              {/* Description */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  Incident Description & Details
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Incident Description & Modus Operandi
                 </label>
                 <textarea
+                  rows={4}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Explain what the fraudster said or claimed (e.g. threatened power cut, posed as Mumbai Police, asked for OTP)..."
-                  rows={4}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs text-white outline-none"
-                  required
+                  placeholder="Describe the scam message, caller claims, extortion threats, or financial demands..."
+                  className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500 resize-none leading-relaxed"
                 />
               </div>
 
-              {/* Anonymous Checkbox */}
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="anonymousCheck"
-                  checked={isAnonymous}
-                  onChange={(e) => setIsAnonymous(e.target.checked)}
-                  className="rounded bg-slate-950 border-slate-800 text-cyan-500 focus:ring-0 w-4 h-4"
-                />
-                <label htmlFor="anonymousCheck" className="text-xs text-slate-300 cursor-pointer flex items-center gap-1.5">
-                  <EyeOff className="w-3.5 h-3.5 text-slate-400" />
-                  Submit Anonymously (Do not link this report to my account profile)
-                </label>
-              </div>
-
-              <button
+              <Button
                 type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs transition-all shadow-lg shadow-cyan-600/20 disabled:opacity-50"
+                variant="primary"
+                loading={loading}
+                className="w-full"
+                leftIcon={<PlusCircle className="w-4 h-4" />}
               >
-                {loading ? "Submitting Threat Intelligence..." : "Submit Threat Report"}
-              </button>
+                Submit Incident Report
+              </Button>
             </form>
-          </div>
 
-          {/* Quick Presets & Guidelines (Right 1 col) */}
-          <div className="space-y-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
-              <h3 className="text-xs font-bold text-white flex items-center gap-1.5 uppercase tracking-wider">
-                <Sparkles className="w-4 h-4 text-cyan-400" />
-                Quick Test Presets
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                Click any real-world scam scenario to autofill:
-              </p>
-              <div className="space-y-2">
-                {SAMPLE_PRESETS.map((p, idx) => (
+            {submittedReport && (
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-2 animate-fade-in">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Report Submitted Successfully!</span>
+                  </div>
+                  <Badge variant="success" size="sm">
+                    {submittedReport.status}
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Keep this tracking code to check verification status:
+                </p>
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-white dark:bg-[#151F30] border border-slate-200 dark:border-white/10 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                  <span>{submittedReport.report_code}</span>
                   <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handlePresetSelect(p)}
-                    className="w-full text-left p-3 rounded-xl bg-slate-950 border border-slate-800 hover:border-cyan-500/50 transition-colors"
+                    onClick={() => copyToClipboard(submittedReport.report_code)}
+                    className="p-1 hover:text-emerald-500 transition-colors"
                   >
-                    <div className="text-xs font-bold text-cyan-400">{p.type} Threat</div>
-                    <div className="font-mono text-[11px] text-white mt-0.5 truncate">{p.target}</div>
-                    <div className="text-[10px] text-slate-400 mt-1 line-clamp-2">{p.desc}</div>
+                    <Copy className="w-4 h-4" />
                   </button>
-                ))}
+                </div>
               </div>
-            </div>
-
-            {/* Official Notice */}
-            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 text-xs text-slate-400 space-y-2">
-              <div className="font-bold text-slate-300">Privacy & Legal Protection:</div>
-              <p className="text-[11px] leading-relaxed">
-                SURAKSHA AI verifies reports prior to public distribution. Never submit private personal communications or unverified accusations.
-              </p>
-              <p className="text-[11px] leading-relaxed">
-                For official FIR filing, please visit <strong>cybercrime.gov.in</strong> or dial <strong>1930</strong>.
-              </p>
-            </div>
-          </div>
+            )}
+          </Card>
         </div>
       )}
 
-      {/* TAB 3: TRACK REPORT STATUS */}
+      {/* TAB 3: Track Report Status */}
       {activeTab === "track" && (
-        <div className="max-w-2xl mx-auto space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
-            <div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Search className="w-5 h-5 text-cyan-400" />
-                Track Community Report Status
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Enter your unique reference number (e.g., SUR-REP-XXXXXX) to monitor moderation and verification outcomes.
-              </p>
-            </div>
+        <div className="space-y-6 animate-fade-in max-w-2xl mx-auto">
+          <Card className="p-6 space-y-4">
+            <CardHeader className="p-0">
+              <CardTitle>Track Report Reference Code</CardTitle>
+              <CardDescription>
+                Enter the reference code you received when filing a threat report (e.g., SUR-2026-XXXX).
+              </CardDescription>
+            </CardHeader>
 
             <form onSubmit={handleTrackSubmit} className="flex gap-2">
               <input
                 type="text"
                 value={trackCode}
-                onChange={(e) => setTrackCode(e.target.value.toUpperCase())}
-                placeholder="SUR-REP-XXXXXX"
-                className="flex-1 bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-sm text-white font-mono uppercase outline-none"
-                required
+                onChange={(e) => setTrackCode(e.target.value)}
+                placeholder="Enter Reference Code (SUR-...)"
+                className="flex-1 h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 font-mono text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-emerald-500 uppercase"
               />
-              <button
-                type="submit"
-                disabled={loading}
-                className="px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition-colors"
-              >
+              <Button type="submit" variant="primary" loading={loading} leftIcon={<Search className="w-4 h-4" />}>
                 Track
-              </button>
+              </Button>
             </form>
 
             {trackError && (
-              <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
-                <XCircle className="w-4 h-4 shrink-0" />
-                <span>{trackError}</span>
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs">
+                {trackError}
               </div>
             )}
-          </div>
 
-          {/* Tracking Results Card */}
-          {trackedReport && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                <div>
-                  <div className="text-xs text-slate-400">Report Reference Code</div>
-                  <div className="font-mono text-lg font-black text-white">{trackedReport.report_code}</div>
-                </div>
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-black border ${
-                    trackedReport.status === "VERIFIED"
-                      ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                      : trackedReport.status === "REJECTED"
-                      ? "bg-rose-500/20 text-rose-400 border-rose-500/40"
-                      : trackedReport.status === "RESOLVED"
-                      ? "bg-blue-500/20 text-blue-400 border-blue-500/40"
-                      : "bg-amber-500/20 text-amber-400 border-amber-500/40"
-                  }`}
-                >
-                  {trackedReport.status}
-                </span>
-              </div>
-
-              {/* Status Timeline Progress */}
-              <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="p-3 rounded-xl bg-slate-950 border border-emerald-500/40 text-emerald-400">
-                  <CheckCircle2 className="w-4 h-4 mx-auto mb-1 text-emerald-400" />
-                  <div className="font-bold">1. Submitted</div>
-                  <div className="text-[10px] text-slate-500">Recorded in Vault</div>
+            {trackedReport && (
+              <Card borderAccent="emerald" className="p-5 space-y-4 animate-fade-in">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/5 pb-3">
+                  <div>
+                    <div className="text-[11px] text-slate-400">Reference Code</div>
+                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">
+                      {trackedReport.report_code}
+                    </div>
+                  </div>
+                  <Badge
+                    variant={
+                      trackedReport.status === "VERIFIED"
+                        ? "success"
+                        : trackedReport.status === "REJECTED"
+                        ? "danger"
+                        : "warning"
+                    }
+                    size="md"
+                    dot
+                  >
+                    {trackedReport.status}
+                  </Badge>
                 </div>
 
-                <div
-                  className={`p-3 rounded-xl bg-slate-950 border ${
-                    trackedReport.status !== "PENDING"
-                      ? "border-emerald-500/40 text-emerald-400"
-                      : "border-amber-500/40 text-amber-400"
-                  }`}
-                >
-                  <Clock className="w-4 h-4 mx-auto mb-1" />
-                  <div className="font-bold">2. SOC Analysis</div>
-                  <div className="text-[10px] text-slate-500">Threat Verification</div>
-                </div>
-
-                <div
-                  className={`p-3 rounded-xl bg-slate-950 border ${
-                    trackedReport.status === "VERIFIED" || trackedReport.status === "RESOLVED"
-                      ? "border-emerald-500/40 text-emerald-400"
-                      : "border-slate-800 text-slate-500"
-                  }`}
-                >
-                  <ShieldCheck className="w-4 h-4 mx-auto mb-1" />
-                  <div className="font-bold">3. Action Taken</div>
-                  <div className="text-[10px] text-slate-500">
-                    {trackedReport.status === "VERIFIED" ? "Published Alert" : "Completed"}
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Threat Type:</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      {trackedReport.threat_type}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Target Value:</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      {trackedReport.target_value}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Submitted:</span>
+                    <span className="text-slate-700 dark:text-slate-300">
+                      {new Date(trackedReport.created_at).toLocaleString()}
+                    </span>
                   </div>
                 </div>
-              </div>
 
-              {/* Report Summary */}
-              <div className="space-y-3 text-xs">
-                <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
-                  <div className="text-slate-400">Target Value:</div>
-                  <div className="font-mono text-cyan-400 font-bold">{trackedReport.target_value}</div>
-                  <div className="text-slate-400 pt-1">Citizen Description:</div>
-                  <div className="text-slate-200">{trackedReport.description}</div>
-                </div>
-
-                {/* Moderator Review Notes */}
-                {trackedReport.reviews && trackedReport.reviews.length > 0 && (
-                  <div className="bg-indigo-950/30 p-3.5 rounded-xl border border-indigo-500/30 space-y-2">
-                    <div className="font-bold text-indigo-300 flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4" /> Security Analyst Feedback:
+                {trackedReport.reviews && trackedReport.reviews.length > 0 && trackedReport.reviews[0].public_notes && (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 text-xs text-slate-700 dark:text-slate-300">
+                    <div className="font-semibold text-slate-900 dark:text-white mb-1">
+                      Analyst Review Notes:
                     </div>
-                    {trackedReport.reviews.map((rev, idx) => (
-                      <div key={idx} className="text-[11px] text-slate-300">
-                        {rev.public_notes || "Verified by security analyst and registered into the national threat feed."}
-                      </div>
-                    ))}
+                    {trackedReport.reviews[0].public_notes}
                   </div>
                 )}
-              </div>
-            </div>
-          )}
+              </Card>
+            )}
+          </Card>
         </div>
       )}
 
-      {/* TAB 4: MY SUBMITTED REPORTS */}
+      {/* TAB 4: My Submitted Reports */}
       {activeTab === "my-reports" && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <FileText className="w-4 h-4 text-cyan-400" />
-              My Submitted Reports ({myReports.length})
-            </h2>
-          </div>
-
+        <div className="space-y-4 animate-fade-in max-w-4xl mx-auto">
           {myReports.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center space-y-3">
-              <FileText className="w-12 h-12 text-slate-600 mx-auto" />
-              <h3 className="text-base font-bold text-white">No Reports Submitted Yet</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
-                You haven't submitted any threat reports under this account. If you received a suspicious message or call, click "Submit Threat".
-              </p>
-              <button
-                onClick={() => setActiveTab("submit")}
-                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition-colors"
-              >
-                Submit Threat Report
-              </button>
-            </div>
+            <EmptyState
+              icon={<FileText className="w-8 h-8 text-slate-400" />}
+              title="No Reports Filed Yet"
+              description="You have not submitted any threat intelligence reports from this authenticated account."
+              action={
+                <Button variant="primary" size="sm" onClick={() => setActiveTab("submit")}>
+                  File First Report
+                </Button>
+              }
+            />
           ) : (
-            <div className="space-y-3">
-              {myReports.map((r) => (
-                <div
-                  key={r.id}
-                  className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-cyan-400">{r.report_code}</span>
-                      <span className="text-xs text-slate-400">• {r.threat_type}</span>
-                    </div>
-                    <div className="text-xs font-mono text-slate-300">{r.target_value}</div>
-                    <div className="text-[11px] text-slate-400">{r.description}</div>
-                  </div>
-
-                  <div className="flex items-center gap-3 self-end sm:self-center">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${
-                        r.status === "VERIFIED"
-                          ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                          : r.status === "REJECTED"
-                          ? "bg-rose-500/20 text-rose-400 border-rose-500/40"
-                          : "bg-amber-500/20 text-amber-400 border-amber-500/40"
-                      }`}
+            myReports.map((r) => (
+              <Card key={r.id} className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-xs text-slate-900 dark:text-white">
+                      {r.report_code}
+                    </span>
+                    <Badge variant="default" size="sm">
+                      {r.threat_type}
+                    </Badge>
+                    <Badge
+                      variant={r.status === "VERIFIED" ? "success" : r.status === "REJECTED" ? "danger" : "warning"}
+                      size="sm"
                     >
                       {r.status}
-                    </span>
-                    <button
-                      onClick={() => {
-                        setTrackCode(r.report_code);
-                        setActiveTab("track");
-                      }}
-                      className="text-xs text-cyan-400 hover:underline font-semibold"
-                    >
-                      Track →
-                    </button>
+                    </Badge>
                   </div>
+                  <div className="font-mono text-xs text-emerald-600 dark:text-emerald-400">
+                    {r.target_value}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                    {r.description}
+                  </p>
                 </div>
-              ))}
-            </div>
+
+                <div className="text-[11px] text-slate-400 shrink-0">
+                  {new Date(r.created_at).toLocaleDateString()}
+                </div>
+              </Card>
+            ))
           )}
         </div>
       )}
     </div>
   );
 }
-

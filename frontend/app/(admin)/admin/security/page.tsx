@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   ShieldAlert,
+  ShieldCheck,
   HardDrive,
   Users,
   Activity,
@@ -12,37 +14,74 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   Lock,
-  Database
+  Database,
+  Key,
+  Clock,
+  Sliders,
+  Send,
+  AlertTriangle,
+  Info
 } from "lucide-react";
 import {
   fetchAdminTelemetry,
+  fetchAdminAuditLogs,
   broadcastAdminNotification,
-  SystemHealthTelemetry
+  SystemHealthTelemetry,
+  AuditLogListItem
 } from "@/lib/api";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Button,
+  Badge,
+  Input,
+  Dialog,
+  Alert,
+  PageHeader,
+  useToast
+} from "@/components/ui";
+
+const RATE_LIMIT_RULES = [
+  { endpoint: "/api/v1/auth/login", limit: "10 req / 60s", purpose: "Brute-force credential prevention", status: "Active" },
+  { endpoint: "/api/v1/auth/register", limit: "10 req / 60s", purpose: "Sybil account creation defense", status: "Active" },
+  { endpoint: "/api/v1/scam/scan", limit: "60 req / 60s", purpose: "ML heuristic inference flood protection", status: "Active" },
+  { endpoint: "/api/v1/url/scan", limit: "60 req / 60s", purpose: "DNS lookalike & homoglyph protection", status: "Active" },
+  { endpoint: "/api/v1/image/scan", limit: "60 req / 60s", purpose: "Tesseract OCR queue overflow prevention", status: "Active" },
+  { endpoint: "/api/v1/deepfake/analyze", limit: "60 req / 60s", purpose: "Forensic ELA computing guardrail", status: "Active" },
+  { endpoint: "/api/v1/privacy/scan-text", limit: "60 req / 60s", purpose: "PII regex engine protection", status: "Active" },
+];
 
 export default function AdminSecurityMonitoringPage() {
+  const { toast } = useToast();
   const [telemetry, setTelemetry] = useState<SystemHealthTelemetry | null>(null);
+  const [authLogs, setAuthLogs] = useState<AuditLogListItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Broadcast modal
-  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  // Broadcast Modal State
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [bTitle, setBTitle] = useState("");
   const [bMessage, setBMessage] = useState("");
   const [bCategory, setBCategory] = useState("SECURITY_ALERT");
   const [broadcasting, setBroadcasting] = useState(false);
-  const [broadcastResult, setBroadcastResult] = useState<string | null>(null);
 
   useEffect(() => {
-    loadTelemetry();
+    loadSecurityData();
   }, []);
 
-  const loadTelemetry = async () => {
+  const loadSecurityData = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
-      const data = await fetchAdminTelemetry();
-      setTelemetry(data);
-    } catch {
-      // Error
+      const [telem, logs] = await Promise.all([
+        fetchAdminTelemetry().catch(() => null),
+        fetchAdminAuditLogs("LOGIN", undefined, 10).catch(() => [])
+      ]);
+      if (telem) setTelemetry(telem);
+      setAuthLogs(logs || []);
+    } catch (err: any) {
+      console.warn("Security data load error:", err);
     } finally {
       setLoading(false);
     }
@@ -50,284 +89,319 @@ export default function AdminSecurityMonitoringPage() {
 
   const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bTitle || !bMessage) return;
+    if (!bTitle.trim() || !bMessage.trim()) {
+      toast({ type: "warning", title: "Missing fields", message: "Title and message are required." });
+      return;
+    }
 
     setBroadcasting(true);
     try {
       const res = await broadcastAdminNotification({
-        title: bTitle,
-        message: bMessage,
+        title: bTitle.trim(),
+        message: bMessage.trim(),
         category: bCategory
       });
-      setBroadcastResult(`Successfully broadcasted to ${res.recipient_count} citizens!`);
-      setShowBroadcastModal(false);
+      toast({
+        type: "success",
+        title: "Alert Broadcasted",
+        message: `Dispatched to ${res.recipient_count} registered citizens.`
+      });
+      setBroadcastOpen(false);
       setBTitle("");
       setBMessage("");
-      loadTelemetry();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to broadcast notification");
+      loadSecurityData();
+    } catch (err: any) {
+      toast({
+        type: "error",
+        title: "Broadcast Failed",
+        message: err.message || "Failed to dispatch alert."
+      });
     } finally {
       setBroadcasting(false);
     }
   };
 
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return "0 Bytes";
+  const formatBytes = (bytes?: number) => {
+    if (!bytes || bytes === 0) return "0 B";
     const k = 1024;
-    const sizes = ["Bytes", "KB", "MB", "GB"];
+    const sizes = ["B", "KB", "MB", "GB"];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-16">
-      {/* Top Banner */}
-      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 border border-rose-500/30">
-            <ShieldAlert className="w-6 h-6" />
+    <div className="space-y-6">
+      {/* Page Header */}
+      <PageHeader
+        title="Security Monitoring & Defense Controls"
+        description="Monitor authentication telemetry, sliding-window rate limiters, storage vaults, and emergency citizen broadcasts."
+        category="OPERATIONS & TELEMETRY"
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={loadSecurityData}
+              disabled={loading}
+              className="text-xs border-slate-700 bg-slate-900 text-slate-200"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 mr-1 ${loading ? "animate-spin text-emerald-400" : ""}`} />
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setBroadcastOpen(true)}
+              className="text-xs flex items-center gap-1.5 bg-red-600 hover:bg-red-500 text-white font-semibold"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              Emergency Broadcast
+            </Button>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-white">SOC Telemetry &amp; System Health</h1>
-              <span className="px-2.5 py-0.5 text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full">
-                All Services Nominal
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-              Live operational health monitoring, storage vault utilization, and citizen security alert dispatch.
-            </p>
+        }
+      />
+
+      {/* Top 4 KPI Metrics */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="p-4 border-slate-800 bg-[#151F30]">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Uptime Status</span>
+            <Activity className="w-4 h-4 text-emerald-400" />
           </div>
-        </div>
+          <div className="mt-2 text-xl sm:text-2xl font-bold font-mono text-emerald-400">
+            {telemetry?.uptime_status || "OPERATIONAL"}
+          </div>
+          <span className="text-[10px] text-slate-500 mt-1 block">Local-First Defense Server</span>
+        </Card>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowBroadcastModal(true)}
-            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md transition-colors flex items-center gap-1.5"
-          >
-            <Megaphone className="w-3.5 h-3.5" />
-            Broadcast Alert
-          </button>
-
-          <button
-            type="button"
-            onClick={loadTelemetry}
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition-colors"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {broadcastResult && (
-        <div className="p-4 bg-emerald-950/60 border border-emerald-500/50 rounded-2xl text-xs text-emerald-300 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{broadcastResult}</span>
-        </div>
-      )}
-
-      {/* Telemetry Cards Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-5 bg-slate-900 border border-slate-800 rounded-3xl space-y-2">
-          <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider">
-            <span>Database Engine</span>
+        <Card className="p-4 border-slate-800 bg-[#151F30]">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Database Storage</span>
             <Database className="w-4 h-4 text-cyan-400" />
           </div>
-          <div className="text-lg font-black text-white">{telemetry?.database.split(" ")[0]}</div>
-          <p className="text-[11px] text-emerald-400 flex items-center gap-1 font-semibold">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            Ready for PostgreSQL
-          </p>
+          <div className="mt-2 text-xl sm:text-2xl font-bold font-mono text-slate-100 truncate">
+            {telemetry?.database.split(" ")[0] || "SQLite"}
+          </div>
+          <span className="text-[10px] text-slate-500 mt-1 block">Zero External Cloud Leakage</span>
+        </Card>
+
+        <Card className="p-4 border-slate-800 bg-[#151F30]">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Evidence Vault Size</span>
+            <HardDrive className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="mt-2 text-xl sm:text-2xl font-bold font-mono text-amber-300">
+            {formatBytes(telemetry?.evidence_vault_bytes)}
+          </div>
+          <span className="text-[10px] text-slate-500 mt-1 block">{telemetry?.total_evidence_files || 0} Files Secured</span>
+        </Card>
+
+        <Card className="p-4 border-slate-800 bg-[#151F30]">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Audit Trail Entries</span>
+            <Lock className="w-4 h-4 text-purple-400" />
+          </div>
+          <div className="mt-2 text-xl sm:text-2xl font-bold font-mono text-purple-300">
+            {telemetry?.audit_logs_count || 0}
+          </div>
+          <span className="text-[10px] text-slate-500 mt-1 block">Append-Only Immutable Log</span>
+        </Card>
+      </div>
+
+      {/* Main Grid: Rate Limiting Matrix & Auth Events Stream */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column: Rate Limiting Matrix (7 cols) */}
+        <div className="lg:col-span-7 space-y-4">
+          <Card className="border-slate-800 bg-[#151F30]">
+            <CardHeader className="pb-3 border-b border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-emerald-400" />
+                  <CardTitle className="text-sm font-semibold">Active Rate Limiter Configurations</CardTitle>
+                </div>
+                <Badge variant="success" className="text-[10px]">
+                  Sliding Window Active
+                </Badge>
+              </div>
+              <CardDescription className="text-xs text-slate-400">
+                In-memory thread-safe rate limiter protecting public endpoints against denial-of-service and brute force.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="divide-y divide-slate-800/80">
+                {RATE_LIMIT_RULES.map((rule, idx) => (
+                  <div key={idx} className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-900/40 transition">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-emerald-400 font-semibold">{rule.endpoint}</span>
+                        <Badge variant="info" className="text-[10px] py-0 px-1 font-mono">
+                          {rule.limit}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-slate-400">{rule.purpose}</p>
+                    </div>
+                    <Badge variant="success" className="text-[10px] shrink-0">
+                      {rule.status}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Defensive Hardening Specs */}
+          <Card className="border-slate-800 bg-[#151F30]">
+            <CardHeader className="pb-2 border-b border-slate-800/80">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <CardTitle className="text-sm font-semibold">OWASP Defensive Hardening Headers</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 space-y-2 text-xs">
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <span className="font-mono text-slate-400 block text-[10px]">X-Content-Type-Options</span>
+                  <strong className="text-emerald-400 font-mono">nosniff</strong>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <span className="font-mono text-slate-400 block text-[10px]">X-Frame-Options</span>
+                  <strong className="text-emerald-400 font-mono">DENY</strong>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <span className="font-mono text-slate-400 block text-[10px]">Content-Security-Policy</span>
+                  <strong className="text-emerald-400 font-mono">default-src &apos;self&apos;</strong>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <span className="font-mono text-slate-400 block text-[10px]">Strict-Transport-Security</span>
+                  <strong className="text-emerald-400 font-mono">max-age=31536000</strong>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
-        <div className="p-5 bg-slate-900 border border-slate-800 rounded-3xl space-y-2">
-          <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider">
-            <span>Registered Citizens</span>
-            <Users className="w-4 h-4 text-purple-400" />
-          </div>
-          <div className="text-2xl font-black text-white">{telemetry?.total_users ?? 0}</div>
-          <p className="text-[11px] text-slate-400">
-            {telemetry?.active_users ?? 0} Active Citizen Accounts
-          </p>
-        </div>
-
-        <div className="p-5 bg-slate-900 border border-slate-800 rounded-3xl space-y-2">
-          <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider">
-            <span>Total AI Scans</span>
-            <Activity className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="text-2xl font-black text-amber-400">{telemetry?.total_scans ?? 0}</div>
-          <p className="text-[11px] text-slate-400">
-            Scam, URL, Image, Forensics, PII
-          </p>
-        </div>
-
-        <div className="p-5 bg-slate-900 border border-slate-800 rounded-3xl space-y-2">
-          <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider">
-            <span>Evidence Vault</span>
-            <HardDrive className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="text-xl font-black text-white">
-            {formatBytes(telemetry?.evidence_vault_bytes ?? 0)}
-          </div>
-          <p className="text-[11px] text-slate-400">
-            {telemetry?.total_evidence_files ?? 0} SHA-256 Evidence Files
-          </p>
+        {/* Right Column: Authentication Audit Stream (5 cols) */}
+        <div className="lg:col-span-5 space-y-4">
+          <Card className="border-slate-800 bg-[#151F30]">
+            <CardHeader className="pb-3 border-b border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Key className="w-4 h-4 text-cyan-400" />
+                  <CardTitle className="text-sm font-semibold">Authentication Events</CardTitle>
+                </div>
+                <Link
+                  href="/admin/audit-logs?action=LOGIN"
+                  className="text-xs text-cyan-400 hover:text-cyan-300 font-medium"
+                >
+                  View All &rarr;
+                </Link>
+              </div>
+              <CardDescription className="text-xs text-slate-400">
+                Recent administrator and citizen authentication sessions.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-4 space-y-3">
+              {authLogs.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  No authentication logs recorded yet in this session.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {authLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Badge variant="info" className="text-[10px] font-mono py-0 px-1">
+                          {log.action}
+                        </Badge>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          {new Date(log.created_at).toLocaleTimeString()}
+                        </span>
+                      </div>
+                      <div className="text-slate-200 font-medium truncate">
+                        {log.user_email || "System"}
+                      </div>
+                      <div className="text-[10px] text-slate-400 flex items-center justify-between">
+                        <span>IP: {log.ip_address || "127.0.0.1"}</span>
+                        <span className="font-mono text-slate-500">ID: {log.id.slice(0, 8)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
 
-      {/* Threat and Event Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="p-5 bg-slate-900 border border-slate-800 rounded-3xl space-y-2">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-            Verified Threat Indicators
-          </span>
-          <div className="text-3xl font-black text-rose-400">
-            {telemetry?.active_threat_indicators ?? 0}
+      {/* DIALOG: Emergency Citizen Broadcast */}
+      <Dialog
+        open={broadcastOpen}
+        onClose={() => setBroadcastOpen(false)}
+        title={
+          <div className="flex items-center gap-2 text-red-400">
+            <Megaphone className="w-5 h-5 text-red-400" />
+            <span>Emergency Citizen Alert Broadcast</span>
           </div>
-          <p className="text-xs text-slate-400">
-            Actively protecting citizens across URLs and scam numbers.
-          </p>
-        </div>
-
-        <div className="p-5 bg-slate-900 border border-slate-800 rounded-3xl space-y-2">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-            Community Reports Submitted
-          </span>
-          <div className="text-3xl font-black text-cyan-400">
-            {telemetry?.total_reports ?? 0}
-          </div>
-          <p className="text-xs text-slate-400">
-            {telemetry?.verified_threats ?? 0} Verified by SOC Moderation Team
-          </p>
-        </div>
-
-        <div className="p-5 bg-slate-900 border border-slate-800 rounded-3xl space-y-2">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-            Security Audit Trail Events
-          </span>
-          <div className="text-3xl font-black text-purple-400">
-            {telemetry?.audit_logs_count ?? 0}
-          </div>
-          <p className="text-xs text-slate-400">
-            Append-only tamper evident audit records.
-          </p>
-        </div>
-      </div>
-
-      {/* Hardened Architecture Directives */}
-      <div className="p-6 bg-slate-900 border border-slate-800 rounded-3xl space-y-4">
-        <h3 className="font-bold text-sm text-white flex items-center gap-2">
-          <Lock className="w-4 h-4 text-cyan-400" />
-          Security Architecture &amp; Compliance Directives
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-300">
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 flex items-start gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-white block">Argon2id Password Hashing</span>
-              State-of-the-art memory-hard key derivation resisting GPU/ASIC brute forcing.
-            </div>
+        }
+        description="Broadcast a high-priority push notice to all registered platform users during active cyber crises."
+        maxWidth="md"
+      >
+        <form onSubmit={handleBroadcast} className="space-y-3.5 py-2">
+          <div>
+            <label className="text-xs font-medium text-slate-300">Alert Title *</label>
+            <Input
+              value={bTitle}
+              onChange={(e) => setBTitle(e.target.value)}
+              placeholder="e.g. URGENT: Fake Electricity Bill SMS Alert"
+              required
+              className="mt-1 text-xs"
+            />
           </div>
 
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 flex items-start gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-white block">SSRF Defense Gateway</span>
-              Strict blocking of loopback, RFC 1918 private subnets, and cloud metadata (169.254.169.254).
-            </div>
+          <div>
+            <label className="text-xs font-medium text-slate-300">Category *</label>
+            <select
+              value={bCategory}
+              onChange={(e) => setBCategory(e.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            >
+              <option value="SECURITY_ALERT">SECURITY_ALERT (Critical)</option>
+              <option value="INCIDENT_UPDATE">INCIDENT_UPDATE (Advisory)</option>
+              <option value="COMMUNITY_WARNING">COMMUNITY_WARNING (Precautionary)</option>
+            </select>
           </div>
 
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 flex items-start gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-white block">Zero Cloud AI Leaks</span>
-              All sensitive PII redaction and Error Level Analysis conducted on-device in local memory.
-            </div>
+          <div>
+            <label className="text-xs font-medium text-slate-300">Message Body *</label>
+            <textarea
+              rows={3}
+              value={bMessage}
+              onChange={(e) => setBMessage(e.target.value)}
+              placeholder="Provide exact details of the suspicious sender ID, malicious APK, or advisory..."
+              required
+              className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            />
           </div>
 
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 flex items-start gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-white block">SHA-256 Tamper-Evident Hashing</span>
-              Evidence files hashed with SHA-256 and stored using UUID aliases preventing path traversal.
-            </div>
+          <div className="p-3 rounded-lg bg-red-950/20 border border-red-500/30 text-xs text-red-200 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <span>
+              This will create in-app notifications for every registered citizen on the platform. Use only for verified, high-risk emergencies.
+            </span>
           </div>
-        </div>
-      </div>
 
-      {/* Broadcast Alert Modal */}
-      {showBroadcastModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-white flex items-center gap-1.5">
-                <Megaphone className="w-4 h-4 text-rose-400" />
-                Broadcast Security Announcement
-              </h3>
-              <button onClick={() => setShowBroadcastModal(false)} className="text-slate-400 hover:text-white">✕</button>
-            </div>
-
-            <form onSubmit={handleBroadcast} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Headline Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={bTitle}
-                  onChange={(e) => setBTitle(e.target.value)}
-                  placeholder="e.g. CRITICAL: New Bank KYC Phishing Campaign Active"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-rose-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Alert Message *</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={bMessage}
-                  onChange={(e) => setBMessage(e.target.value)}
-                  placeholder="Provide urgent actionable guidance for citizens..."
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-slate-100 focus:outline-none focus:border-rose-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Category</label>
-                <select
-                  value={bCategory}
-                  onChange={(e) => setBCategory(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-rose-500"
-                >
-                  <option value="SECURITY_ALERT">Security Alert (High Urgency)</option>
-                  <option value="SYSTEM_NOTICE">System Maintenance Notice</option>
-                  <option value="COMMUNITY_WARNING">Community Threat Warning</option>
-                </select>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowBroadcastModal(false)}
-                  className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={broadcasting}
-                  className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs"
-                >
-                  {broadcasting ? "Broadcasting..." : "Dispatch Alert"}
-                </button>
-              </div>
-            </form>
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+            <Button type="button" variant="ghost" onClick={() => setBroadcastOpen(false)} className="text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={broadcasting} className="text-xs bg-red-600 hover:bg-red-500 text-white font-semibold">
+              {broadcasting ? "Broadcasting..." : "Dispatch Alert Broadcast"}
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </Dialog>
     </div>
   );
 }
-

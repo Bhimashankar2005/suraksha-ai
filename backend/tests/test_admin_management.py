@@ -13,7 +13,8 @@ from backend.app.api.endpoints.admin_management import (
     get_system_telemetry,
     list_admin_threats,
     update_admin_threat,
-    broadcast_threat_alert
+    broadcast_threat_alert,
+    list_registered_models
 )
 from backend.app.schemas.admin import (
     AdminUserUpdateRoleRequest,
@@ -195,4 +196,14 @@ def test_admin_threats_crud_and_broadcast(admin_user, db):
     # Cleanup
     db.delete(threat)
     db.commit()
+
+def test_list_registered_models(db, admin_user):
+    """Verify that admin can query AI/ML model registry and evaluations."""
+    models = list_registered_models(db=db, admin_user=admin_user)
+    assert isinstance(models, list)
+    assert len(models) >= 1
+    # Check that heuristic engine or scikit-learn model exists
+    model_names = [m.model_name for m in models]
+    assert any("HEURISTIC" in name or "TFIDF" in name for name in model_names)
+
 

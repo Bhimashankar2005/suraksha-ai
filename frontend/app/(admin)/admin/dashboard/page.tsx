@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  ShieldAlert,
   ShieldCheck,
   Users,
   FileText,
@@ -15,301 +16,433 @@ import {
   ScrollText,
   RefreshCw,
   Sliders,
-  Radio
+  Radio,
+  Activity,
+  Database,
+  HardDrive,
+  Cpu,
+  ArrowRight,
+  Lock,
+  ExternalLink
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { API_BASE_URL } from "@/lib/api";
-
-interface AdminDashboardData {
-  total_users: number;
-  active_users: number;
-  suspended_users: number;
-  total_reports: number;
-  pending_reports: number;
-  verified_reports: number;
-  rejected_reports: number;
-  duplicate_reports: number;
-  total_scans: number;
-  suspicious_urls: number;
-  threat_categories: Record<string, number>;
-  recent_admin_actions: Array<{
-    id: string;
-    action: string;
-    resource_type: string;
-    resource_id: string;
-    details: Record<string, any>;
-    ip_address?: string;
-    admin_email?: string;
-    created_at: string;
-  }>;
-}
+import { 
+  fetchAdminDashboard, 
+  fetchAdminTelemetry, 
+  AdminDashboardData, 
+  SystemHealthTelemetry 
+} from "@/lib/api";
+import { 
+  Card, 
+  CardHeader, 
+  CardTitle, 
+  CardDescription, 
+  CardContent, 
+  Button, 
+  Badge, 
+  PageHeader
+} from "@/components/ui";
 
 export default function AdminDashboardPage() {
   const { user, token } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const [data, setData] = useState<AdminDashboardData | null>(null);
+  const [telemetry, setTelemetry] = useState<SystemHealthTelemetry | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchAdminMetrics = async () => {
+  const fetchSOCMetrics = async () => {
     setLoading(true);
     setError(null);
     try {
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
-      const res = await fetch(`${API_BASE_URL}/dashboard/admin`, {
-        headers,
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
-      } else {
-        setError("Failed to fetch admin metrics. Please verify administrator session.");
+      const [dashData, telemData] = await Promise.all([
+        fetchAdminDashboard().catch(() => null),
+        fetchAdminTelemetry().catch(() => null)
+      ]);
+
+      if (dashData) setData(dashData);
+      if (telemData) setTelemetry(telemData);
+
+      if (!dashData && !telemData) {
+        setError("Failed to fetch administrative telemetry. Please ensure your session has ADMIN privileges.");
       }
     } catch (err: any) {
-      setError(err.message || "Network error loading admin telemetry");
+      setError(err.message || "Network error loading SOC telemetry.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchAdminMetrics();
+    fetchSOCMetrics();
   }, [token]);
 
-  return (
-    <div className="p-6 md:p-8 space-y-8 max-w-7xl mx-auto w-full">
-      {/* Top SOC Status Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/30 border border-amber-500/20">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold">
-            <Radio className="w-3.5 h-3.5 animate-pulse" />
-            Security Operations Console • Real-Time Database Metrics
-          </div>
-          <h1 className="text-2xl font-black text-white tracking-wide">
-            SOC Operations & Moderation Command
-          </h1>
-          <p className="text-xs text-slate-400">
-            Monitoring threat streams, audit telemetry, and community threat verification
-          </p>
-        </div>
+  // Compute category chart data
+  const threatCategoryData = data?.threat_categories
+    ? Object.entries(data.threat_categories).map(([label, value]) => ({
+        label: label.replace(/_/g, " "),
+        value,
+        color: label.includes("IMPERSONATION") || label.includes("ARREST") ? "#EF4444" : label.includes("UPI") ? "#F59E0B" : "#10B981"
+      }))
+    : [];
 
-        <button
-          onClick={fetchAdminMetrics}
-          disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold border border-slate-700 transition-colors"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh Metrics
-        </button>
-      </div>
+  const formatBytes = (bytes?: number) => {
+    if (!bytes || bytes === 0) return "0 B";
+    const k = 1024;
+    const sizes = ["B", "KB", "MB", "GB"];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <PageHeader
+        title="SOC Command Center Overview"
+        description="Unified security operations, threat telemetry stream, and community moderation health."
+        category="SOC COMMAND"
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={fetchSOCMetrics}
+            disabled={loading}
+            className="flex items-center gap-1.5 text-xs border-slate-700 bg-slate-900 text-slate-200"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-emerald-400" : ""}`} />
+            <span>Sync Telemetry</span>
+          </Button>
+        }
+      />
 
       {error && (
-        <div className="p-4 rounded-xl bg-red-950/60 border border-red-800 text-red-300 text-xs flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-red-950/40 border border-red-500/30 text-red-200 text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
             <span>{error}</span>
           </div>
-          <Link href="/admin/login" className="underline font-bold text-red-200">
-            Sign in as Admin &rarr;
+          <Link href="/admin/login" className="underline font-semibold text-red-300 hover:text-white">
+            Admin Authentication &rarr;
           </Link>
         </div>
       )}
 
-      {/* Primary KPI Grid (User & Scan Counts from DB) */}
+      {/* Primary SOC Metrics Bar */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Users */}
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+        <Card className="p-4 border-slate-800 bg-[#151F30] flex flex-col justify-between">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Total Registered Users</span>
+            <span className="font-medium">Total Citizens & Analysts</span>
             <Users className="w-4 h-4 text-cyan-400" />
           </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-white">
-            {data?.total_users ?? 0}
+          <div className="mt-2">
+            <div className="text-2xl sm:text-3xl font-extrabold text-slate-100 font-mono">
+              {data?.total_users ?? 0}
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-1">
+              <span className="text-emerald-400 font-semibold">{data?.active_users ?? 0} Active</span>
+              <span>•</span>
+              <span className="text-red-400 font-semibold">{data?.suspended_users ?? 0} Suspended</span>
+            </div>
           </div>
-          <div className="text-[11px] text-slate-500 flex gap-2">
-            <span className="text-emerald-400 font-medium">{data?.active_users ?? 0} Active</span>
-            <span>•</span>
-            <span className="text-red-400 font-medium">{data?.suspended_users ?? 0} Suspended</span>
+          <div className="pt-2 mt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px]">
+            <span className="text-slate-500">RBAC Directory</span>
+            <Link href="/admin/users" className="text-emerald-400 hover:underline flex items-center gap-0.5">
+              Manage <ArrowRight className="w-2.5 h-2.5" />
+            </Link>
           </div>
-        </div>
+        </Card>
 
         {/* Total Scans */}
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
+        <Card className="p-4 border-slate-800 bg-[#151F30] flex flex-col justify-between">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Total Engine Scans</span>
+            <span className="font-medium">Total AI Heuristic Scans</span>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-white">
-            {data?.total_scans ?? 0}
-          </div>
-          <div className="text-[11px] text-slate-500">
-            Messages, Phishing URLs, OCR
-          </div>
-        </div>
-
-        {/* Suspicious URLs */}
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Flagged Phishing URLs</span>
-            <Link2 className="w-4 h-4 text-red-400" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-red-400">
-            {data?.suspicious_urls ?? 0}
-          </div>
-          <div className="text-[11px] text-red-400/80">
-            Risk &ge; 50/100 Lookalikes
-          </div>
-        </div>
-
-        {/* Total Community Reports */}
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Community Threat Reports</span>
-            <FileText className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-white">
-            {data?.total_reports ?? 0}
-          </div>
-          <div className="text-[11px] text-amber-400 font-medium flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            {data?.pending_reports ?? 0} Pending Verification
-          </div>
-        </div>
-      </div>
-
-      {/* Community Report Verification Lifecycle Breakdown (5 Status Cards) */}
-      <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <FileText className="w-4 h-4 text-amber-400" />
-            Report Moderation Lifecycle Breakdown
-          </h2>
-          <span className="text-xs text-slate-500">Real database counts</span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <div className="p-4 rounded-xl bg-slate-950/70 border border-amber-500/20 text-center">
-            <div className="text-xs font-semibold text-amber-400 flex items-center justify-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
-              PENDING
+          <div className="mt-2">
+            <div className="text-2xl sm:text-3xl font-extrabold text-slate-100 font-mono">
+              {data?.total_scans ?? telemetry?.total_scans ?? 0}
             </div>
-            <div className="text-2xl font-black text-amber-300 mt-1">
+            <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 mt-1">
+              <CheckCircle2 className="w-3 h-3" />
+              <span>SMS, URL, OCR & Voice</span>
+            </div>
+          </div>
+          <div className="pt-2 mt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px]">
+            <span className="text-slate-500">ML Engines Online</span>
+            <Link href="/admin/models" className="text-emerald-400 hover:underline flex items-center gap-0.5">
+              Models <ArrowRight className="w-2.5 h-2.5" />
+            </Link>
+          </div>
+        </Card>
+
+        {/* Verified Threats */}
+        <Card className="p-4 border-slate-800 bg-[#151F30] flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span className="font-medium">Verified Threats & Indicators</span>
+            <ShieldAlert className="w-4 h-4 text-red-400" />
+          </div>
+          <div className="mt-2">
+            <div className="text-2xl sm:text-3xl font-extrabold text-red-400 font-mono">
+              {data?.verified_reports ?? telemetry?.verified_threats ?? 0}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-1">
+              {telemetry?.active_threat_indicators ?? 0} active public warnings
+            </div>
+          </div>
+          <div className="pt-2 mt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px]">
+            <span className="text-slate-500">Threat Intel Feed</span>
+            <Link href="/admin/intelligence" className="text-red-400 hover:underline flex items-center gap-0.5">
+              Inspect <ArrowRight className="w-2.5 h-2.5" />
+            </Link>
+          </div>
+        </Card>
+
+        {/* Pending Reports Moderation */}
+        <Card className="p-4 border-slate-800 bg-[#151F30] flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span className="font-medium">Pending Community Triage</span>
+            <Clock className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="mt-2">
+            <div className="text-2xl sm:text-3xl font-extrabold text-amber-300 font-mono">
               {data?.pending_reports ?? 0}
             </div>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950/70 border border-emerald-500/20 text-center">
-            <div className="text-xs font-semibold text-emerald-400 flex items-center justify-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              VERIFIED
-            </div>
-            <div className="text-2xl font-black text-emerald-300 mt-1">
-              {data?.verified_reports ?? 0}
+            <div className="text-[11px] text-amber-400/90 mt-1 flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3" />
+              <span>Awaiting Moderator Verification</span>
             </div>
           </div>
-
-          <div className="p-4 rounded-xl bg-slate-950/70 border border-red-500/20 text-center">
-            <div className="text-xs font-semibold text-red-400 flex items-center justify-center gap-1">
-              <XCircle className="w-3.5 h-3.5" />
-              REJECTED
-            </div>
-            <div className="text-2xl font-black text-red-300 mt-1">
-              {data?.rejected_reports ?? 0}
-            </div>
+          <div className="pt-2 mt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px]">
+            <span className="text-slate-500">Queue Triage</span>
+            <Link href="/admin/reports" className="text-amber-400 hover:underline flex items-center gap-0.5">
+              Review Queue <ArrowRight className="w-2.5 h-2.5" />
+            </Link>
           </div>
-
-          <div className="p-4 rounded-xl bg-slate-950/70 border border-blue-500/20 text-center">
-            <div className="text-xs font-semibold text-blue-400 flex items-center justify-center gap-1">
-              <Copy className="w-3.5 h-3.5" />
-              DUPLICATE
-            </div>
-            <div className="text-2xl font-black text-blue-300 mt-1">
-              {data?.duplicate_reports ?? 0}
-            </div>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-700 text-center col-span-2 sm:col-span-1">
-            <div className="text-xs font-semibold text-slate-400">
-              TOTAL TRIAGE
-            </div>
-            <div className="text-2xl font-black text-slate-100 mt-1">
-              {data?.total_reports ?? 0}
-            </div>
-          </div>
-        </div>
+        </Card>
       </div>
 
-      {/* Two Columns: Threat Categories & Live Audit Trail */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Threat Categories */}
-        <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-cyan-400" />
-            Threat Categories Aggregation
-          </h2>
+      {/* Moderation Lifecycle Grid (5 Triage States) */}
+      <Card className="border-slate-800 bg-[#151F30]">
+        <CardHeader className="pb-3 border-b border-slate-800/80">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-amber-400" />
+              <CardTitle className="text-sm font-semibold">Incident Report Moderation Lifecycle</CardTitle>
+            </div>
+            <Badge variant="info" className="text-[10px]">
+              {data?.total_reports ?? 0} Total Citizen Reports
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="p-4">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="p-3 rounded-lg bg-amber-950/20 border border-amber-500/30 text-center">
+              <span className="text-[10px] font-bold text-amber-400 block tracking-wider uppercase">Pending</span>
+              <div className="text-2xl font-bold font-mono text-amber-300 mt-0.5">
+                {data?.pending_reports ?? 0}
+              </div>
+            </div>
 
-          {data?.threat_categories && Object.keys(data.threat_categories).length > 0 ? (
-            <div className="space-y-2">
-              {Object.entries(data.threat_categories).map(([cat, count]) => (
-                <div key={cat} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950 text-xs">
-                  <span className="font-medium text-slate-300">{cat}</span>
-                  <span className="font-bold text-amber-400">{count}</span>
+            <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-500/30 text-center">
+              <span className="text-[10px] font-bold text-emerald-400 block tracking-wider uppercase">Verified</span>
+              <div className="text-2xl font-bold font-mono text-emerald-300 mt-0.5">
+                {data?.verified_reports ?? 0}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-red-950/20 border border-red-500/30 text-center">
+              <span className="text-[10px] font-bold text-red-400 block tracking-wider uppercase">Rejected</span>
+              <div className="text-2xl font-bold font-mono text-red-300 mt-0.5">
+                {data?.rejected_reports ?? 0}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-blue-950/20 border border-blue-500/30 text-center">
+              <span className="text-[10px] font-bold text-blue-400 block tracking-wider uppercase">Duplicate</span>
+              <div className="text-2xl font-bold font-mono text-blue-300 mt-0.5">
+                {data?.duplicate_reports ?? 0}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-center col-span-2 sm:col-span-1">
+              <span className="text-[10px] font-bold text-slate-400 block tracking-wider uppercase">Total Triaged</span>
+              <div className="text-2xl font-bold font-mono text-slate-100 mt-0.5">
+                {data?.total_reports ?? 0}
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Two Column Grid: Threat Category Distribution & System Health / Recent Events */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column: Threat Categories (5 cols) */}
+        <div className="lg:col-span-5 space-y-4">
+          <Card className="border-slate-800 bg-[#151F30]">
+            <CardHeader className="pb-3 border-b border-slate-800/80">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-cyan-400" />
+                <CardTitle className="text-sm font-semibold">Threat Category Distribution</CardTitle>
+              </div>
+              <CardDescription className="text-xs text-slate-400">
+                Breakdown of verified and reported cybercrime vectors.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-4 space-y-3">
+              {threatCategoryData.length > 0 ? (
+                <div className="space-y-2.5">
+                  {threatCategoryData.map((item, idx) => {
+                    const total = data?.total_reports || 1;
+                    const pct = Math.round((item.value / total) * 100);
+                    return (
+                      <div key={idx} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-300 font-medium">{item.label}</span>
+                          <span className="font-mono text-slate-400">{item.value} ({pct}%)</span>
+                        </div>
+                        <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{
+                              width: `${Math.max(pct, 4)}%`,
+                              backgroundColor: item.color
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className="py-8 text-center text-xs text-slate-500">
-              No threat categories recorded yet.
-            </div>
-          )}
+              ) : (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  No threat categories recorded in the database yet.
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Operational Health Quick Card */}
+          <Card className="border-slate-800 bg-[#151F30]">
+            <CardHeader className="pb-2 border-b border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-emerald-400" />
+                  <CardTitle className="text-sm font-semibold">System & Storage Health</CardTitle>
+                </div>
+                <Badge variant="success" className="text-[10px]">
+                  {telemetry?.uptime_status || "OPERATIONAL"}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 space-y-2 text-xs">
+              <div className="flex items-center justify-between py-1 border-b border-slate-800/80">
+                <span className="text-slate-400 flex items-center gap-1.5">
+                  <Database className="w-3.5 h-3.5 text-slate-500" />
+                  Database Engine
+                </span>
+                <span className="text-slate-200 font-mono text-[11px]">
+                  {telemetry?.database || "SQLite / PostgreSQL"}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between py-1 border-b border-slate-800/80">
+                <span className="text-slate-400 flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5 text-slate-500" />
+                  Evidence Vault Size
+                </span>
+                <span className="text-slate-200 font-mono text-[11px]">
+                  {formatBytes(telemetry?.evidence_vault_bytes)} ({telemetry?.total_evidence_files || 0} files)
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between py-1">
+                <span className="text-slate-400 flex items-center gap-1.5">
+                  <ScrollText className="w-3.5 h-3.5 text-slate-500" />
+                  Audit Trail Volume
+                </span>
+                <span className="text-slate-200 font-mono text-[11px]">
+                  {telemetry?.audit_logs_count || 0} Records
+                </span>
+              </div>
+
+              <div className="pt-2 mt-1 border-t border-slate-800/80 flex items-center justify-end">
+                <Link
+                  href="/admin/system-health"
+                  className="text-xs text-emerald-400 hover:text-emerald-300 font-medium flex items-center gap-1"
+                >
+                  <span>Detailed Health Telemetry</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Live Admin Audit Log (Append-Only Stream) */}
-        <div className="lg:col-span-2 p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <ScrollText className="w-4 h-4 text-amber-400" />
-              Append-Only Security Audit Trail (Recent Actions)
-            </h2>
-            <span className="text-xs text-slate-500">Real-time log</span>
-          </div>
-
-          {loading ? (
-            <div className="py-8 text-center text-xs text-slate-500">Loading audit stream...</div>
-          ) : data?.recent_admin_actions && data.recent_admin_actions.length > 0 ? (
-            <div className="divide-y divide-slate-800">
-              {data.recent_admin_actions.map((act) => (
-                <div key={act.id} className="py-3 flex items-start justify-between text-xs">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded text-[10px]">
-                        {act.action}
-                      </span>
-                      <span className="text-slate-400 text-[11px]">
-                        by {act.admin_email}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      Target: {act.resource_type} [{act.resource_id}] • IP: {act.ip_address || "127.0.0.1"}
-                    </div>
-                  </div>
-                  <div className="text-[10px] text-slate-500 text-right shrink-0">
-                    {new Date(act.created_at).toLocaleTimeString()}
-                  </div>
+        {/* Right Column: Recent Security Events & Live Audit Actions (7 cols) */}
+        <div className="lg:col-span-7 space-y-4">
+          <Card className="border-slate-800 bg-[#151F30]">
+            <CardHeader className="pb-3 border-b border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ScrollText className="w-4 h-4 text-amber-400" />
+                  <CardTitle className="text-sm font-semibold">Live Security & Admin Action Stream</CardTitle>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className="py-8 text-center text-xs text-slate-500">
-              Audit log is clear.
-            </div>
-          )}
+                <Link
+                  href="/admin/audit-logs"
+                  className="text-xs text-amber-400 hover:text-amber-300 font-medium flex items-center gap-1"
+                >
+                  <span>Full Trail</span>
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              </div>
+              <CardDescription className="text-xs text-slate-400">
+                Immutable record of administrative actions, user role updates, and moderation reviews.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="p-4">
+              {loading ? (
+                <div className="p-8 text-center text-xs text-slate-400">Loading live audit stream...</div>
+              ) : data?.recent_admin_actions && data.recent_admin_actions.length > 0 ? (
+                <div className="space-y-2.5">
+                  {data.recent_admin_actions.map((act) => (
+                    <div
+                      key={act.id}
+                      className="p-3 rounded-lg bg-slate-900/60 border border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="warning" className="text-[10px] font-mono py-0 px-1.5">
+                            {act.action}
+                          </Badge>
+                          <span className="text-slate-300 text-xs font-medium">
+                            {act.admin_email}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Resource: <span className="font-mono text-slate-300">{act.resource_type} [{act.resource_id.slice(0, 8)}]</span>
+                          {act.ip_address && (
+                            <span> • IP: <span className="font-mono text-slate-400">{act.ip_address}</span></span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-[10px] font-mono text-slate-500 shrink-0 self-end sm:self-center">
+                        {new Date(act.created_at).toLocaleTimeString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  No administrative actions logged yet in this session.
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>
   );
 }
-
